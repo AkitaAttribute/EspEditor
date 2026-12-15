@@ -123,9 +123,10 @@ def status():
     if os.name == "nt":
         label = "Microsoft C++ Build Tools / Windows SDK"
         try:
-            msvc_tools.host_environment(env())
+            host = msvc_tools.host_environment(env())
             components[label] = True
-            output.append(label + ": ready")
+            linker = msvc_tools.linker_path(host) if host.get("VCTOOLSINSTALLDIR") else None
+            output.append(label + ": ready" + (f" ({linker})" if linker else ""))
         except (msvc_tools.MsvcError, OSError, subprocess.TimeoutExpired) as exc:
             components[label] = False
             output.append(label + ": " + str(exc))

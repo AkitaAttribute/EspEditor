@@ -240,3 +240,5 @@ and activates vcvars64 for Cargo. Install Rust setup installs missing C++
 Build Tools via Microsoft's official Visual Studio 2022 bootstrapper, reusing
 existing tools when possible. Installation may require administrator approval,
 several GB of disk space and a restart. No full Visual Studio IDE is required.
+
+Windows toolchain discovery normalizes environment-variable names, checks registered Visual Studio installations and conventional installation directories, and reports activation diagnostics instead of treating all detection errors as missing installations. The Windows CI test checks the real host linker with a small Rust executable.

@@ -15,9 +15,25 @@ class MsvcError(Exception):
     pass
 
 
+def normalize(environment):
+    # os.environ on Windows exposes uppercase keys, and dict.get is
+    # case-sensitive after copying it. Normalize at every discovery boundary.
+    return {key.upper(): value for key, value in environment.items()}
+
+
+def program_roots(environment):
+    env = normalize(environment)
+    roots = [env.get("PROGRAMFILES(X86)"), env.get("PROGRAMFILES"),
+             env.get("PROGRAMW6432")]
+    if os.name == "nt":
+        drive = env.get("SYSTEMDRIVE", "C:")
+        roots.extend([drive + r"\Program Files (x86)", drive + r"\Program Files"])
+    return list(dict.fromkeys(Path(p) for p in roots if p))
+
+
 def vswhere(environment):
-    roots = [environment.get("ProgramFiles(x86)"), environment.get("ProgramFiles"),
-             environment.get("ProgramW6432")]
+    environment = normalize(environment)
+    roots = program_roots(environment)
     candidates = [Path(p) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
                   for p in roots if p]
     found = shutil.which("vswhere.exe", path=environment.get("PATH", ""))
@@ -27,6 +43,7 @@ def vswhere(environment):
 
 
 def installations(environment, require_cpp=True, buildtools_only=False):
+    environment = normalize(environment)
     locator = vswhere(environment)
     if locator is None:
         return []
@@ -34,7 +51,7 @@ def installations(environment, require_cpp=True, buildtools_only=False):
             "Microsoft.VisualStudio.Product.BuildTools" if buildtools_only else "*"]
     if require_cpp:
         args.extend(["-requires", COMPONENT])
-    args.extend(["-sort", "-property", "installationPath"])
+    args.extend(["-sort", "-utf8", "-property", "installationPath"])
     result = subprocess.run(args, env=environment, capture_output=True,
                             encoding="utf-8", errors="replace", timeout=20)
     if result.returncode:
@@ -58,42 +75,73 @@ def ready(environment):
 
 
 def activate(root, environment):
+    environment = normalize(environment)
     script = root / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
     if not script.is_file():
-        return None
+        raise MsvcError("Missing activation script: " + str(script))
     cmd = environment.get("COMSPEC", r"C:\Windows\System32\cmd.exe")
-    # Explicit cmd quoting handles spaces in both the VS and temporary paths.
-    with tempfile.TemporaryDirectory() as folder:
-        wrapper = Path(folder) / "activate.cmd"
-        wrapper.write_text('@echo off\r\ncall "' + str(script) +
-                           '" >nul\r\nif errorlevel 1 exit /b 1\r\nset\r\n', encoding="utf-8")
-        result = subprocess.run(f'"{cmd}" /d /s /c ""{wrapper}""',
-                                executable=cmd, env=environment, capture_output=True,
-                                encoding="oem", errors="replace", timeout=60)
+    # Run the vendor script from its own directory. Avoid nested quotes
+    # around temporary paths and preserve the actual failure diagnostics.
+    result = subprocess.run([cmd, "/d", "/c", "call vcvars64.bat >nul && set"],
+                            cwd=script.parent, env=environment, capture_output=True,
+                            encoding="oem", errors="replace", timeout=90)
     if result.returncode:
-        return None
+        raise MsvcError(f"vcvars64.bat exited {result.returncode}: {result.stderr.strip()[-1500:]}")
     updated = environment.copy()
     for line in result.stdout.splitlines():
         if "=" in line and not line.startswith("="):
             key, value = line.split("=", 1)
             updated[key.upper()] = value
-    return updated if ready(updated) else None
+    if not ready(updated):
+        vc = updated.get("VCTOOLSINSTALLDIR", "")
+        libs = [Path(p) for p in updated.get("LIB", "").split(os.pathsep) if p]
+        missing = [name for name in ("kernel32.lib", "libcmt.lib", "ucrt.lib")
+                   if not any((p / name).is_file() for p in libs)]
+        raise MsvcError("Activation completed but toolchain files are missing; "
+                        f"VCToolsInstallDir={vc or '(unset)'}; missing libraries={missing}")
+    return updated
+
+
+def discover(environment):
+    environment = normalize(environment)
+    roots = installations(environment)
+    # Try registered instances even if their component metadata is incomplete.
+    roots.extend(installations(environment, require_cpp=False))
+    # Also discover conventional locations when vswhere isn't available.
+    for parent in program_roots(environment):
+        base = parent / "Microsoft Visual Studio"
+        if base.is_dir():
+            for version in sorted(base.iterdir(), reverse=True):
+                if version.is_dir():
+                    for edition in version.iterdir():
+                        if (edition / "VC" / "Auxiliary" / "Build" / "vcvars64.bat").is_file():
+                            roots.append(edition)
+    return list(dict.fromkeys(roots))
 
 
 def host_environment(environment):
     if os.name != "nt":
         return environment
+    environment = normalize(environment)
     if ready(environment):
         return environment
-    for root in installations(environment):
+    diagnostics = []
+    roots = discover(environment)
+    for root in roots:
         try:
             result = activate(root, environment)
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        if result is not None:
             return result
-    raise MsvcError("Microsoft C++ Build Tools (x64) and Windows SDK not found. "
-                    "Click Install Rust setup to install the missing build prerequisites.")
+        except (MsvcError, OSError, subprocess.TimeoutExpired) as exc:
+            diagnostics.append(f"{root}: {exc}")
+    locator = vswhere(environment)
+    detail = "\n".join(diagnostics) if diagnostics else "No Visual Studio installation directories found."
+    raise MsvcError("Microsoft C++ Build Tools could not be activated.\n"
+                    f"vswhere: {locator or 'not found'}\n{detail}")
+
+
+def linker_path(environment):
+    env = normalize(environment)
+    return Path(env["VCTOOLSINSTALLDIR"]) / "bin" / "Hostx64" / "x64" / "link.exe"
 
 
 def install(environment):
@@ -103,8 +151,9 @@ def install(environment):
         host_environment(environment)
         print("Existing Microsoft C++ Build Tools and Windows SDK reused.", flush=True)
         return
-    except MsvcError:
-        pass
+    except MsvcError as exc:
+        print("Existing installation check: " + str(exc), flush=True)
+    environment = normalize(environment)
     existing = installations(environment, require_cpp=False, buildtools_only=True)
     print("Downloading official Visual Studio 2022 Build Tools installer...", flush=True)
     with tempfile.TemporaryDirectory() as directory:

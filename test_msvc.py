@@ -49,3 +49,45 @@ class MsvcTests(SimpleTestCase):
     def test_existing_install_skips_download(self, download, host):
         msvc_tools.install({})
         download.assert_not_called()
+
+
+    def test_vswhere_with_uppercase_windows_environment(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            exe = root / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+            exe.parent.mkdir(parents=True)
+            exe.touch()
+            with patch("msvc_tools.shutil.which", return_value=None):
+                self.assertEqual(msvc_tools.vswhere({"PROGRAMFILES(X86)": folder, "PATH": ""}), exe)
+
+    @patch("msvc_tools.installations", return_value=[])
+    def test_fallback_discovers_installed_tools(self, installations):
+        with TemporaryDirectory() as folder:
+            root = Path(folder) / "Microsoft Visual Studio" / "2022" / "BuildTools"
+            script = root / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
+            script.parent.mkdir(parents=True)
+            script.touch()
+            self.assertIn(root, msvc_tools.discover({"PROGRAMFILES": folder}))
+
+    def test_real_windows_host_environment(self):
+        import os
+        if os.name != "nt":
+            self.skipTest("Windows host check")
+        # GitHub's Windows runner has MSVC and SDK installed. This checks real
+        # discovery and activation, not just mocked file existence.
+        env = msvc_tools.host_environment(os.environ.copy())
+        self.assertTrue(msvc_tools.ready(env))
+        self.assertTrue(msvc_tools.linker_path(env).is_file())
+        # Prove the activated tools can link an actual native Rust executable.
+        import shutil
+        import subprocess
+        rustc = shutil.which("rustc", path=env["PATH"])
+        self.assertIsNotNone(rustc)
+        with TemporaryDirectory() as folder:
+            src = Path(folder) / "probe.rs"
+            exe = Path(folder) / "probe.exe"
+            src.write_text("fn main() {}", encoding="utf-8")
+            result = subprocess.run([rustc, str(src), "-o", str(exe)], env=env,
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(exe.is_file())
