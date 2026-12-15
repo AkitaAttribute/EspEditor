@@ -6,6 +6,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 from flow_compiler import compile_flow, SAMPLE, KINDS, DEFAULTS
 import native
+import operation_progress as progress
 from flow_metadata import embed
 from pet_flow import SAMPLE as PET_SAMPLE, CONFIG_FIELDS, migrate_flow
 
@@ -22,6 +23,7 @@ def catalog(request):
 
 
 @require_POST
+@progress.track
 def operation(request):
     from espeditor import LOCK, DeviceError, device_port
     try:
@@ -31,6 +33,7 @@ def operation(request):
         action = data.get("action")
         if action not in ("validate", "generate", "build", "flash"):
             raise ValueError("Unknown flow action.")
+        progress.report("Validating flow and generating native Rust source.", "Generating Rust")
         current = migrate_flow(data.get("flow"))
         rust = embed(compile_flow(current), current)
         if action in ("validate", "generate"):
@@ -44,8 +47,10 @@ def operation(request):
                 port = device_port(data.get("port"))
             artifact, output = native.build(rust)
             if action == "flash":
+                progress.report("Opening serial port " + port + ". Keep USB connected.", "Connecting to ESP32")
                 output += "\n" + native.command(["espflash", "flash", "--chip", "esp32s3",
                     "--port", port, str(artifact)], cwd=native.PROJECT, timeout=240)
+            progress.report("Operation completed successfully.", "Complete")
             return JsonResponse({"rust": rust, "output": output})
         finally:
             LOCK.release()

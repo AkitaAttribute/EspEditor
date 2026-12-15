@@ -11,6 +11,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
 from native_compiler import SAMPLE, translate
+import operation_progress as progress
 
 ROOT = Path(__file__).resolve().parent
 PROJECT = ROOT / ".native" / "project"
@@ -77,8 +78,13 @@ def command(args, cwd=None, timeout=900):
     try:
         environment = env()
         executable = resolve_tool(args[0], environment)
-        result = subprocess.run([executable, *args[1:]], cwd=cwd, env=environment, capture_output=True,
-                                encoding="utf-8", errors="replace", timeout=timeout)
+        if progress.active():
+            kind = "cargo" if "cargo" in args else "flash" if args[0] == "espflash" else ""
+            progress.report("Executing: " + " ".join(args))
+            result = progress.run_live([executable, *args[1:]], cwd=cwd, env=environment, timeout=timeout, kind=kind)
+        else:
+            result = subprocess.run([executable, *args[1:]], cwd=cwd, env=environment, capture_output=True,
+                                    encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise DeviceError("Native command timed out: " + args[0]) from exc
     except FileNotFoundError as exc:
@@ -112,15 +118,18 @@ def status():
 
 
 def build(source):
+    progress.report("Preparing Cargo project for ESP32-S3.", "Preparing source")
     PROJECT.mkdir(parents=True, exist_ok=True)
     shutil.copytree(ROOT / "native_project", PROJECT, dirs_exist_ok=True)
     (PROJECT / "src").mkdir(exist_ok=True)
     (PROJECT / "src" / "main.rs").write_text(source, encoding="utf-8")
+    progress.report("Starting release build. Cargo may fetch dependencies on the first build.", "Compiling Rust")
     output = command(["rustup", "run", "esp", "cargo", "build", "--release",
                       "--target", TARGET], cwd=PROJECT)
     artifact = PROJECT / "target" / TARGET / "release" / "espeditor-native"
     if not artifact.is_file():
         raise OSError("Cargo completed without producing the expected firmware ELF.")
+    progress.report(f"Build complete. ELF size: {artifact.stat().st_size:,} bytes.", "Build complete")
     return artifact, output
 
 
@@ -136,6 +145,7 @@ def information(request):
 
 
 @require_POST
+@progress.track
 def operation(request):
     from espeditor import LOCK, DeviceError, device_port, text_value
     try:
@@ -161,8 +171,10 @@ def operation(request):
                     raise ValueError("Confirm firmware replacement.")
             artifact, output = build(rust)
             if action == "flash":
+                progress.report("Opening serial port " + port + ". Keep USB connected.", "Connecting to ESP32")
                 output += "\n" + command(["espflash", "flash", "--chip", "esp32s3",
                                           "--port", port, str(artifact)], cwd=PROJECT, timeout=240)
+            progress.report("Operation completed successfully.", "Complete")
             return JsonResponse({"rust": rust, "output": output})
         finally:
             LOCK.release()

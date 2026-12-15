@@ -195,9 +195,11 @@ import flow
 import rust_setup
 import git_update
 import device_read
+import operation_progress
 
 urlpatterns = [path("", flow.index),
                path("api/update/info/", git_update.info),
+               path("api/progress/<str:ident>/", operation_progress.status),
                path("api/read/", device_read.read),
                path("api/read/backup/<str:backup_id>/", device_read.download),
                path("api/update/", git_update.update),

@@ -5,6 +5,7 @@ import sys
 import tempfile
 import urllib.request
 from pathlib import Path
+import operation_progress as progress
 
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
@@ -62,14 +63,31 @@ def download(key):
     destination = BASE / (key + ".bin")
     if destination.exists():
         validate_image(destination)
+        progress.report("Using cached firmware: " + destination.name, "Firmware ready")
         return destination
     fd, tmp = tempfile.mkstemp(dir=BASE, suffix=".part")
     os.close(fd)
     try:
         request = urllib.request.Request(item["url"], headers={"User-Agent": "ESPeditor/1.0"})
+        progress.report("Downloading " + item["name"], "Downloading firmware")
         with urllib.request.urlopen(request, timeout=30) as response:
-            copy_limited(iter(lambda: response.read(65536), b""), tmp)
+            total = response.headers.get("Content-Length")
+            total = int(total) if total and total.isdigit() else None
+            def chunks():
+                received = 0
+                last = 0
+                for chunk in iter(lambda: response.read(65536), b""):
+                    received += len(chunk)
+                    if received - last >= 512 * 1024 or (total and received == total):
+                        detail = f"{received:,} bytes downloaded"
+                        if total:
+                            detail += f" / {total:,} ({received * 100 // total}%)"
+                        progress.report(detail)
+                        last = received
+                    yield chunk
+            copy_limited(chunks(), tmp)
         os.replace(tmp, destination)
+        progress.report("Firmware downloaded and header validated.", "Firmware ready")
     finally:
         Path(tmp).unlink(missing_ok=True)
     return destination
@@ -78,9 +96,13 @@ def download(key):
 def run_tool(args, timeout=240):
     from espeditor import DeviceError
     try:
-        result = subprocess.run([sys.executable, "-m", "esptool", *args],
-                                capture_output=True, encoding="utf-8", errors="replace",
-                                timeout=timeout)
+        if progress.active():
+            result = progress.run_live([sys.executable, "-u", "-m", "esptool", *args],
+                                       timeout=timeout, kind="flash")
+        else:
+            result = subprocess.run([sys.executable, "-m", "esptool", *args],
+                                    capture_output=True, encoding="utf-8", errors="replace",
+                                    timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise DeviceError("Flashing timed out. Re-enter download mode and retry.") from exc
     output = (result.stdout + "\n" + result.stderr).strip()
@@ -91,6 +113,7 @@ def run_tool(args, timeout=240):
 
 def flash(port, filename, address, baud, erase):
     validate_image(filename)
+    progress.report(f"Firmware image: {Path(filename).stat().st_size:,} bytes. Port {port}, baud {baud}, offset {hex(address)}.", "Connecting to ESP32")
     # esptool checks image compatibility and verifies the write. Do not use --force.
     args = ["--chip", "esp32s3", "--port", port, "--baud", str(baud), "write_flash"]
     if erase:
@@ -108,6 +131,7 @@ def catalog(request):
 
 
 @require_POST
+@progress.track
 def operation(request):
     from espeditor import LOCK, device_port, DeviceError
     if not LOCK.acquire(blocking=False):
@@ -148,6 +172,7 @@ def operation(request):
                 output = flash(port, filename, address, baud, erase)
         else:
             raise ValueError("Select firmware.")
+        progress.report("Flash command completed successfully.", "Complete")
         return JsonResponse({"output": output})
     except (ValueError, TypeError) as exc:
         return JsonResponse({"error": str(exc)}, status=400)

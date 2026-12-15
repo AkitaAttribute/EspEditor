@@ -19,7 +19,7 @@ class RustDetectionTests(SimpleTestCase):
                      returncode=0, stdout="rustc 1.100", stderr="")) as run:
                 self.assertEqual(native.command(["rustup", "run", "esp", "rustc", "--version"]), "rustc 1.100")
                 which.assert_called_once_with("rustup", path=folder)
-                self.assertEqual(run.call_args.args[0][0], exe)
+                self.assertEqual(run.call_args.args[0][0], str(Path(exe).resolve()))
                 self.assertEqual(run.call_args.kwargs["env"], environment)
 
     @patch("native.command", return_value="installed")

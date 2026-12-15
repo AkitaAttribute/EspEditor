@@ -5,6 +5,7 @@
 :root{color-scheme:dark;font:14px system-ui,sans-serif;background:#151922;color:#e3e9f2}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column}header,.toolbar,.tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:#222936;border-bottom:1px solid #384458}header b{font-size:19px;margin-right:12px}a{color:#a8caff}button,input,select,textarea{font:inherit;color:inherit;background:#293345;border:1px solid #49566b;border-radius:5px;padding:7px}button{cursor:pointer}button:hover{background:#374965}button:disabled{opacity:.45;cursor:default}button.active{background:#315c8b;border-color:#85bafa}#status{margin-left:auto;color:#b7c7da}.workspace{display:grid;grid-template-columns:190px minmax(0,1fr) 290px;min-height:520px;height:64vh}aside{padding:12px;overflow:auto;background:#1d2430}aside:first-child{border-right:1px solid #384458}aside:last-child{border-left:1px solid #384458}h3{font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:#aabbd0;margin:5px 0 12px}#palette button{display:block;width:100%;margin:5px 0;text-align:left}#viewport{overflow:auto;background-color:#151922;background-image:radial-gradient(#394457 1px,transparent 1px);background-size:20px 20px}#board{position:relative;width:1600px;height:1100px}#wires{position:absolute;inset:0;overflow:visible;pointer-events:none}.node{position:absolute;width:205px;height:82px;background:#233449;border:1px solid #6783a5;border-radius:9px;padding:9px;cursor:grab;touch-action:none;user-select:none;display:flex;flex-direction:column;justify-content:center;gap:3px;box-shadow:0 4px 10px #0004}.node.selected{outline:2px solid #a3d0ff}.node[data-kind=decision]{border-color:#e3ad66;background:#453925}.node[data-kind=start],.node[data-kind=stop]{border-color:#77c8a0;background:#254335}.node[data-kind=pet_config]{border-color:#e2c578;background:#413a28}.node[data-kind=action]{border-color:#b9a0e3;background:#383047}.node b,.node small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.node small{color:#b5c8dd}label.field{display:block;margin:10px 0}label.field>input,label.field>select,label.field>textarea{display:block;width:100%;margin-top:4px}textarea{resize:vertical;font:13px/1.5 Consolas,monospace}#inspector textarea{min-height:100px}.pane{min-height:64vh}#json,#rust{width:100%;height:57vh;border:0;border-radius:0;padding:16px;display:block;background:#151922;resize:vertical}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:12px;background:#10141b;max-height:24vh;min-height:80px;overflow:auto}small,.hint{color:#aabbd0;line-height:1.45}#program-name{min-width:140px;max-width:260px}#variables{width:100%;height:140px} [hidden]{display:none!important}@media(max-width:900px){.workspace{grid-template-columns:130px minmax(0,1fr) 220px}aside{padding:7px}}@media(max-width:650px){.workspace{grid-template-columns:105px minmax(0,1fr);height:auto}#viewport{height:50vh}aside:last-child{grid-column:1/-1}#status{margin-left:0}}
 
 dialog{background:#222936;color:inherit;border:1px solid #49566b;border-radius:9px;width:min(660px,95vw);padding:18px;max-height:90vh;overflow:auto}dialog::backdrop{background:#0009}dialog h2{margin:0 0 10px}dialog label{display:block;margin:10px 0}dialog input[type=file]{max-width:100%}#advanced-tools{position:relative}#advanced-tools[open]{background:#293345;padding:5px;border-radius:5px}#advanced-tools a{display:inline-block;margin:4px}#advanced-tools summary{cursor:pointer}#install-rust{background:#315c8b;border-color:#85bafa}
+#operation-detail{color:#c0d9f1;font-variant-numeric:tabular-nums}#output{max-height:40vh;min-height:140px;resize:vertical;overflow:auto;font:13px/1.45 Consolas,monospace}
 </style></head><body>
 <header><b>ESPeditor</b><details id="advanced-tools"><summary>Advanced tools</summary><a href="/native/">Source code editor</a> <a href="/micropython/">MicroPython file editor</a></details><small id="revision">Version —</small><button id="git-update">Update from Git</button><span id="status">Loading workspace</span></header>
 <div class="toolbar"><input id="program-name" aria-label="Program name"><button id="new">New</button><button id="example">Counter example</button><button id="pet-example">Virtual pet example</button><button id="open">Open JSON</button><input type="file" id="file" accept=".json,application/json" hidden><button id="save">Save JSON</button><button id="validate">Validate</button><button id="generate">Generate Rust</button><button id="build">Build</button><label>Port <select id="port" aria-label="Port"></select></label><button id="scan">Refresh ports</button><button id="toolchain">Check Rust setup</button><button id="install-rust">Install Rust setup</button></div>
@@ -17,7 +18,7 @@ dialog{background:#222936;color:inherit;border:1px solid #49566b;border-radius:9
 </div>
 <div id="json-pane" class="pane" hidden><div class="toolbar"><button id="apply-json">Apply JSON to graph</button><small>Changes become the source of truth when applied. Invalid JSON stays in this editor.</small></div><textarea id="json" spellcheck="false" aria-label="Flow JSON"></textarea></div>
 <div id="rust-pane" class="pane" hidden><div class="toolbar"><button id="copy-rust">Copy Rust</button><button id="save-rust">Save Rust</button><small>Generated from the flow; edit the JSON to change behavior.</small></div><textarea id="rust" readonly spellcheck="false" aria-label="Generated Rust"></textarea></div>
-<div class="toolbar"><b>Validation, build &amp; serial output</b><button id="serial">Read serial (2s)</button><button id="clear">Clear</button><small>Install Rust setup from the toolbar before the first native build.</small></div><pre id="output" aria-live="polite"></pre>
+<div class="toolbar"><b>Validation, build &amp; serial output</b><span id="operation-detail" aria-live="polite"></span><button id="copy-log">Copy log</button><button id="serial">Read serial (2s)</button><button id="clear">Clear</button><small>Install Rust setup from the toolbar before the first native build.</small></div><pre id="output" aria-live="polite"></pre>
 <dialog id="firmware-dialog"><h2 id="firmware-title">Flash firmware</h2><p id="firmware-description"></p><a id="firmware-source" target="_blank" rel="noopener noreferrer">Official source</a><p>Target: <b id="firmware-port"></b>. Flashing replaces the installed program and may erase device data.</p>
 <div id="custom-fields" hidden><label>Firmware binary <input id="firmware-file" type="file" accept=".bin"></label><label>Flash address <input id="firmware-address" value="0x0"></label></div>
 <label id="model-field" hidden><input id="firmware-model" type="checkbox"> Confirm standard Waveshare 1.43 / 1.43-B (not 1.43C).</label>
@@ -51,9 +52,55 @@ function controls(){
  $('serial').disabled=busy||setupRunning||updateRestarting||!$('port').value;
  $('toolchain').disabled=busy||setupRunning||updateRestarting;
  $('git-update').disabled=busy||setupRunning||updateRestarting;
+ $('copy-log').disabled=false;
  $('read-device').disabled=busy||setupRunning||updateRestarting||!$('port').value;
  $('status').textContent=updateRestarting?'Restarting ESPeditor…':setupRunning?'Installing Rust…':busy?'Working…':ready?'Rust ready':missingRust.length?'Missing: '+missingRust.join(', '):'Checking Rust setup';
 }
+let lastOperationLog='';
+async function liveRequest(url,body,form=false){
+ const id=crypto.randomUUID().replaceAll('-','');
+ let done=false, observed=false, snapshot=null;
+ lastOperationLog='';
+ const started=performance.now();
+ $('operation-detail').textContent='Starting operation…';
+ $('output').textContent='';
+ async function poll(){
+  try{
+   const response=await fetch('/api/progress/'+id+'/',{cache:'no-store'});
+   if(response.ok){
+    const d=await response.json();snapshot=d;observed=true;
+    lastOperationLog=d.output||'';
+    $('operation-detail').textContent=d.stage+' · '+d.elapsed_seconds.toFixed(1)+' s elapsed'+(d.state==='running'&&d.idle_seconds>=5?' · '+Math.floor(d.idle_seconds)+' s since last output':'')+' · '+d.state;
+    log(lastOperationLog);
+   }else if(!observed&&!done){
+    $('operation-detail').textContent='Waiting for server · '+Math.floor((performance.now()-started)/1000)+' s elapsed';
+   }
+  }catch(e){if(!done)$('operation-detail').textContent='Waiting for live status…';}
+ }
+ const timer=setInterval(poll,650);
+ try{
+  const headers={'X-CSRFToken':csrf(),'X-Operation-ID':id};
+  if(!form)headers['Content-Type']='application/json';
+  const response=await fetch(url,{method:'POST',headers,body:form?body:JSON.stringify(body)});
+  const d=await response.json();
+  done=true;clearInterval(timer);await poll();
+  if(!response.ok){
+   const err=d.error||response.statusText;
+   log((lastOperationLog?lastOperationLog+'\n':'')+'Error: '+err);
+   $('operation-detail').textContent='Failed · '+Math.floor((performance.now()-started)/1000)+' s elapsed'+(snapshot?' · '+snapshot.stage:'');
+   return null;
+  }
+  if(!observed)log(d.output);
+  if(observed)d.output=lastOperationLog||d.output;
+  $('operation-detail').textContent='Completed · '+Math.floor((performance.now()-started)/1000)+' s elapsed';
+  return d;
+ }catch(e){
+  log((lastOperationLog?lastOperationLog+'\n':'')+'Error: '+e.message);
+  $('operation-detail').textContent='Connection error; check the server console for operation status.';
+  return null;
+ }finally{done=true;clearInterval(timer);}
+}
+
 async function task(fn){if(busy||updateRestarting)return;busy=true;controls();try{await fn();}catch(e){log('Error: '+e.message);}finally{busy=false;controls();}}
 function checkShape(f){
  if(!f||f.version!==1||f.program?.target!=='esp32s3'||!Array.isArray(f.nodes)||!Array.isArray(f.edges)||!Array.isArray(f.variables))throw Error('Expected version 1 ESP32-S3 flow with nodes, edges and variables arrays.');
@@ -169,7 +216,7 @@ function add(kind){if(pending()){log('Apply pending edits first.');return;}if(ki
 function download(name,content,type){const a=element('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 async function scan(){const d=await request('/api/ports/'),old=$('port').value;$('port').replaceChildren();for(const p of d.ports){const o=element('option',p.device+' — '+p.description);o.value=p.device;$('port').append(o);}if(d.ports.some(p=>p.device===old))$('port').value=old;else if(d.ports.some(p=>p.device==='COM5'))$('port').value='COM5';}
 async function check(){const d=await request('/api/native/info/');ready=d.ready;missingRust=d.missing||[];log(d.output);}
-async function execute(action){guard();if(action==='flash'&&!confirm('Replace firmware on '+$('port').value+' with this flow?'))return;log(action==='flash'?'Building and flashing…':action==='build'?'Building native firmware…':'Validating flow…');const d=await request('/api/flow/operation/',{action,flow,port:$('port').value,confirm:action==='flash'});generated=d.rust;$('rust').value=d.rust;log(d.output);if(action==='generate')showTab('rust');if(action==='flash')await scan();}
+async function execute(action){guard();if(action==='flash'&&!confirm('Replace firmware on '+$('port').value+' with this flow?'))return;log(action==='flash'?'Building and flashing…':action==='build'?'Building native firmware…':'Validating flow…');const payload={action,flow,port:$('port').value,confirm:action==='flash'};const d=['build','flash'].includes(action)?await liveRequest('/api/flow/operation/',payload):await request('/api/flow/operation/',payload);if(!d)return;generated=d.rust;$('rust').value=d.rust;log(d.output);if(action==='generate')showTab('rust');if(action==='flash')await scan();}
 $('program-name').oninput=()=>{flow.program.name=$('program-name').value;changed();};
 $('new').onclick=()=>{if(pending()||!confirm('Replace current flow with a new flow?'))return;replace({version:1,program:{name:'Untitled',target:'esp32s3'},variables:[],nodes:[{id:'start',type:'start',label:'Start',position:{x:60,y:40},data:{}}],edges:[]});showTab('graph');};
 $('pet-example').onclick=()=>{if(!pending()&&confirm('Replace current flow with the virtual pet example?')){replace(catalog.pet_sample);showTab('graph');log('Virtual pet loaded. Select the Pet configuration node to edit all settings.');}};
@@ -184,7 +231,8 @@ for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>showTab(b.d
 for(const a of ['validate','generate','build'])$(a).onclick=()=>task(()=>execute(a));
 $('scan').onclick=()=>task(scan);$('port').onchange=controls;$('toolchain').onclick=()=>task(check);
 $('serial').onclick=()=>task(async()=>log((await request('/api/device/',{action:'serial',port:$('port').value,baud:115200})).output));
-$('clear').onclick=()=>log('');$('copy-rust').onclick=()=>task(async()=>{if(!generated)throw Error('Generate Rust first.');await navigator.clipboard.writeText(generated);log('Rust copied.');});
+$('clear').onclick=()=>{log('');$('operation-detail').textContent='';};
+$('copy-log').onclick=async()=>{try{await navigator.clipboard.writeText($('output').textContent);}catch(e){log('Copy failed: '+e.message);}};$('copy-rust').onclick=()=>task(async()=>{if(!generated)throw Error('Generate Rust first.');await navigator.clipboard.writeText(generated);log('Rust copied.');});
 $('save-rust').onclick=()=>{if(generated)download('main.rs',generated,'text/plain');else log('Generate Rust first.');};
 window.addEventListener('beforeunload',e=>{if(pending()){e.preventDefault();e.returnValue='';}});
 function firmwareHint(){
@@ -206,8 +254,8 @@ async function firmwareRequest(action){
  for(const [k,v] of Object.entries({action,firmware:key,port:$('port').value,confirm:action==='flash'?'yes':'',baud:$('firmware-baud').value,erase:$('firmware-erase').checked?'yes':'no',model:$('firmware-model').checked?'1.43':'',address:$('firmware-address').value}))form.append(k,v);
  if(key==='custom'&&$('firmware-file').files[0])form.append('image',$('firmware-file').files[0]);
  log(action==='download'?'Downloading firmware…':'Flashing firmware. Keep USB connected.');
- const r=await fetch('/api/firmware/operation/',{method:'POST',headers:{'X-CSRFToken':csrf()},body:form}),d=await r.json();
- if(!r.ok)throw Error(d.error||r.statusText);
+ const d=await liveRequest('/api/firmware/operation/',form,true);
+ if(!d)return;
  log(d.output);await loadFirmware();if(action==='flash')await scan();
 }
 $('firmware-choice').onchange=firmwareHint;

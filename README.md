@@ -226,3 +226,6 @@ Rust is absent. Standard desktop Rust alone is not the ESP32 Xtensa toolchain.
 
 
 Pet configuration is a single declarative node with labeled numeric and dropdown fields. It does not require execution edges. Older projects with program.pet are migrated on load or compilation. Settings are stored in the node's data object and included in exported and embedded flow JSON.
+
+
+Build and flash operations now report live subprocess output in the console, including Cargo downloads/compilation, ESPflash/esptool output, elapsed time and time since last output. The console is resizable and its contents can be copied. Stages are derived from the actual tool output; the UI does not fabricate build completion percentages. The current HTTP operation remains active until the command exits.
