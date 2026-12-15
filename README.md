@@ -14,7 +14,7 @@ Select COM5 or your detected port. Close other programs using the port.
 
 ## Firmware
 
-Click **Firmware** before connecting to MicroPython. Choose an official
+Open **MicroPython / firmware recovery**, then click **Firmware** before connecting to MicroPython. Choose an official
 firmware, optionally download it first, and click Flash firmware. The two
 MicroPython octal-PSRAM releases support Python editing; the standard Waveshare
 1.43/1.43-B factory image restores the original demo. Do not use that factory
@@ -80,3 +80,36 @@ build fetches crates and can take longer. Compiler output is returned when
 the command finishes. Run the native compiler unit tests with
 python manage.py test test_native. A successful host unit test does not verify
 hardware behavior.
+
+
+## Visual flow workspace (default)
+
+Run start.bat. The browser opens the flow workspace at /. It restores the last
+saved browser draft or shows a working counter example. Drag nodes, edit their
+labels and parameter JSON, and choose outgoing connections in the inspector.
+Use the JSON tab to edit the entire flow and apply it back to the graph.
+Save JSON exports a portable .espflow.json file; Open JSON imports it.
+The example is also in examples/counter.espflow.json.
+
+Version 1 uses nodes, directed edges with named ports, typed variables and
+layout positions. Variables are initialized once. Start has one outgoing edge,
+decisions require true and false edges, Stop has none, and other nodes have
+one next edge. Cycles are supported; the loop marker is a labeled transition,
+not a separate structured loop. Rust executes the actual graph using a state
+machine. Moving a node never changes its execution. Expressions may be simple
+restricted expressions or structured JSON literal/var/binary_op objects.
+A custom Rust action has a descriptive label and actual Rust statements; it
+cannot compile a description alone. Rust action code is trusted local source,
+not sandboxed; review imported programs before building them. Variables in Rust
+actions use v_NAME. The template provides delay and initialized peripherals.
+No automatic display, audio, touch, ROM or emulator drivers are included;
+custom actions can implement logic against the available Rust dependencies.
+Generated Rust is derived from the JSON, never the source of truth.
+
+Validation catches invalid references, duplicate outputs, unreachable nodes,
+missing branches, bad types and unsupported expressions. Cargo performs further
+Rust validation. Build and flash use the existing native Rust toolchain.
+Run setup_rust.bat once if needed, then Check Rust setup in the UI. Flash
+replaces firmware. Advanced Rust / Python-like and MicroPython / firmware
+recovery remain accessible in the header. Run all tests with
+python manage.py test tests test_firmware test_native test_flow.

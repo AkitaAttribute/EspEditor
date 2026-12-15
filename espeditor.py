@@ -191,11 +191,16 @@ def operation(request):
 
 import firmware
 import native
+import flow
 
-urlpatterns = [path("native/", native.index),
+urlpatterns = [path("", flow.index),
+               path("api/flow/catalog/", flow.catalog),
+               path("api/flow/operation/", flow.operation),
+               path("micropython/", index),
+               path("native/", native.index),
                path("api/native/info/", native.information),
                path("api/native/operation/", native.operation),
                path("api/firmware/", firmware.catalog),
                path("api/firmware/operation/", firmware.operation),
-               path("", index), path("api/ports/", ports),
+               path("api/ports/", ports),
                path("api/device/", operation)]

@@ -1,0 +1,52 @@
+"""Flow editor and native build/flash API."""
+import json
+from django.http import JsonResponse
+from django.shortcuts import render
+from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.http import require_GET, require_POST
+from flow_compiler import compile_flow, SAMPLE, KINDS, DEFAULTS
+import native
+
+
+@ensure_csrf_cookie
+@require_GET
+def index(request):
+    return render(request, "flow.html")
+
+
+@require_GET
+def catalog(request):
+    return JsonResponse({"sample": SAMPLE, "kinds": KINDS, "defaults": DEFAULTS})
+
+
+@require_POST
+def operation(request):
+    from espeditor import LOCK, DeviceError, device_port
+    try:
+        data = json.loads(request.body)
+        if not isinstance(data, dict):
+            raise ValueError("Expected JSON object.")
+        action = data.get("action")
+        if action not in ("validate", "generate", "build", "flash"):
+            raise ValueError("Unknown flow action.")
+        rust = compile_flow(data.get("flow"))
+        if action in ("validate", "generate"):
+            return JsonResponse({"rust": rust, "output": "Flow validated. Rust generated."})
+        if not LOCK.acquire(blocking=False):
+            return JsonResponse({"error": "Device or builder is busy."}, status=409)
+        try:
+            if action == "flash":
+                if data.get("confirm") is not True:
+                    raise ValueError("Confirm firmware replacement.")
+                port = device_port(data.get("port"))
+            artifact, output = native.build(rust)
+            if action == "flash":
+                output += "\n" + native.command(["espflash", "flash", "--chip", "esp32s3",
+                    "--port", port, str(artifact)], cwd=native.PROJECT, timeout=240)
+            return JsonResponse({"rust": rust, "output": output})
+        finally:
+            LOCK.release()
+    except (ValueError, RecursionError, TypeError) as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except (DeviceError, OSError) as exc:
+        return JsonResponse({"error": str(exc)}, status=502)

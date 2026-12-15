@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ESPeditor — Flow workspace</title>
+<style>
+:root{color-scheme:dark;font:14px system-ui,sans-serif;background:#151922;color:#e3e9f2}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column}header,.toolbar,.tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:#222936;border-bottom:1px solid #384458}header b{font-size:19px;margin-right:12px}a{color:#a8caff}button,input,select,textarea{font:inherit;color:inherit;background:#293345;border:1px solid #49566b;border-radius:5px;padding:7px}button{cursor:pointer}button:hover{background:#374965}button:disabled{opacity:.45;cursor:default}button.active{background:#315c8b;border-color:#85bafa}#status{margin-left:auto;color:#b7c7da}.workspace{display:grid;grid-template-columns:190px minmax(0,1fr) 290px;min-height:520px;height:64vh}aside{padding:12px;overflow:auto;background:#1d2430}aside:first-child{border-right:1px solid #384458}aside:last-child{border-left:1px solid #384458}h3{font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:#aabbd0;margin:5px 0 12px}#palette button{display:block;width:100%;margin:5px 0;text-align:left}#viewport{overflow:auto;background-color:#151922;background-image:radial-gradient(#394457 1px,transparent 1px);background-size:20px 20px}#board{position:relative;width:1600px;height:1100px}#wires{position:absolute;inset:0;overflow:visible;pointer-events:none}.node{position:absolute;width:205px;height:82px;background:#233449;border:1px solid #6783a5;border-radius:9px;padding:9px;cursor:grab;touch-action:none;user-select:none;display:flex;flex-direction:column;justify-content:center;gap:3px;box-shadow:0 4px 10px #0004}.node.selected{outline:2px solid #a3d0ff}.node[data-kind=decision]{border-color:#e3ad66;background:#453925}.node[data-kind=start],.node[data-kind=stop]{border-color:#77c8a0;background:#254335}.node[data-kind=action]{border-color:#b9a0e3;background:#383047}.node b,.node small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.node small{color:#b5c8dd}label.field{display:block;margin:10px 0}label.field>input,label.field>select,label.field>textarea{display:block;width:100%;margin-top:4px}textarea{resize:vertical;font:13px/1.5 Consolas,monospace}#inspector textarea{min-height:100px}.pane{min-height:64vh}#json,#rust{width:100%;height:57vh;border:0;border-radius:0;padding:16px;display:block;background:#151922;resize:vertical}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:12px;background:#10141b;max-height:24vh;min-height:80px;overflow:auto}small,.hint{color:#aabbd0;line-height:1.45}#program-name{min-width:140px;max-width:260px}#variables{width:100%;height:140px} [hidden]{display:none!important}@media(max-width:900px){.workspace{grid-template-columns:130px minmax(0,1fr) 220px}aside{padding:7px}}@media(max-width:650px){.workspace{grid-template-columns:105px minmax(0,1fr);height:auto}#viewport{height:50vh}aside:last-child{grid-column:1/-1}#status{margin-left:0}}
+</style></head><body>
+<header><b>ESPeditor</b><a href="/native/">Advanced Rust / Python-like</a><a href="/micropython/">MicroPython / firmware recovery</a><span id="status">Loading workspace</span></header>
+<div class="toolbar"><input id="program-name" aria-label="Program name"><button id="new">New</button><button id="example">Counter example</button><button id="open">Open JSON</button><input type="file" id="file" accept=".json,application/json" hidden><button id="save">Save JSON</button><button id="validate">Validate</button><button id="generate">Generate Rust</button><button id="build">Build</button><button id="flash">Build &amp; flash</button><label>Port <select id="port" aria-label="Port"></select></label><button id="scan">Refresh ports</button><button id="toolchain">Check Rust setup</button></div>
+<div class="tabs"><button data-tab="graph" class="active">Flow editor</button><button data-tab="json">JSON</button><button data-tab="rust">Generated Rust</button><small>Drag nodes. Select a node to edit its properties and outgoing connections.</small></div>
+<div id="graph-pane" class="workspace">
+<aside><h3>Node palette</h3><div id="palette"></div><p class="hint">Loops use a connection back to a prior node. Decisions have True and False outputs.</p><h3>Variables</h3><textarea id="variables" aria-label="Variable declarations"></textarea><button id="apply-vars">Apply variables</button><p class="hint">Declare variables as JSON objects with name, type (i32, bool, string), and initial value.</p></aside>
+<div id="viewport"><div id="board"><svg id="wires" width="1600" height="1100" aria-hidden="true"></svg><div id="nodes"></div></div></div>
+<aside><h3>Node properties</h3><div id="inspector"><p>Select a node.</p></div></aside>
+</div>
+<div id="json-pane" class="pane" hidden><div class="toolbar"><button id="apply-json">Apply JSON to graph</button><small>Changes become the source of truth when applied. Invalid JSON stays in this editor.</small></div><textarea id="json" spellcheck="false" aria-label="Flow JSON"></textarea></div>
+<div id="rust-pane" class="pane" hidden><div class="toolbar"><button id="copy-rust">Copy Rust</button><button id="save-rust">Save Rust</button><small>Generated from the flow; edit the JSON to change behavior.</small></div><textarea id="rust" readonly spellcheck="false" aria-label="Generated Rust"></textarea></div>
+<div class="toolbar"><b>Validation, build &amp; serial output</b><button id="serial">Read serial (2s)</button><button id="clear">Clear</button><small>First-time native build: run setup_rust.bat once.</small></div><pre id="output" aria-live="polite"></pre>
+<script>
+const $=id=>document.getElementById(id);
+const key='espeditor-flow-v1', clone=x=>JSON.parse(JSON.stringify(x));
+let flow, catalog, selected=null, tab='graph', busy=false, ready=false, jsonDirty=false, varsDirty=false, nodeDirty=false, generated=null;
+const titles={start:'Start',set_variable:'Set variable',print:'Print / log',delay_ms:'Delay (ms)',decision:'Decision',loop_forever:'Loop marker',action:'Custom Rust action',stop:'Stop'};
+const csrf=()=>document.cookie.split('; ').find(x=>x.startsWith('csrftoken='))?.split('=')[1];
+function log(value){$('output').textContent=value||'';$('output').scrollTop=$('output').scrollHeight;}
+function button(label,handler){const b=document.createElement('button');b.textContent=label;b.onclick=handler;return b;}
+function element(tag,value){const e=document.createElement(tag);if(value!==undefined)e.textContent=value;return e;}
+async function request(url,body){const r=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||r.statusText);return d;}
+function controls(){
+ for(const b of document.querySelectorAll('button'))b.disabled=busy;
+ for(const e of document.querySelectorAll('input,select,textarea'))e.disabled=busy;
+ $('build').disabled=busy||!ready;$('flash').disabled=busy||!ready||!$('port').value;
+ $('status').textContent=busy?'Working…':ready?'Rust ready':'Rust setup required';
+}
+async function task(fn){if(busy)return;busy=true;controls();try{await fn();}catch(e){log('Error: '+e.message);}finally{busy=false;controls();}}
+function checkShape(f){
+ if(!f||f.version!==1||f.program?.target!=='esp32s3'||!Array.isArray(f.nodes)||!Array.isArray(f.edges)||!Array.isArray(f.variables))throw Error('Expected version 1 ESP32-S3 flow with nodes, edges and variables arrays.');
+ if(f.nodes.length>300||f.edges.length>600||f.variables.length>128)throw Error('Flow exceeds workspace limits.');
+ const ids=new Set();
+ for(const n of f.nodes){
+  if(!n||typeof n.id!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(n.id)||ids.has(n.id)||!Object.hasOwn(catalog.kinds,n.type)||!n.data||typeof n.data!=='object'||Array.isArray(n.data))throw Error('Invalid node or duplicate ID.');
+  ids.add(n.id);
+  if(!n.position||!Number.isFinite(n.position.x)||!Number.isFinite(n.position.y))n.position={x:40,y:40+ids.size*105};
+  n.position.x=Math.min(40000,Math.max(0,n.position.x));n.position.y=Math.min(40000,Math.max(0,n.position.y));
+ }
+ for(const e of f.edges){if(!e||!ids.has(e.from)||!ids.has(e.to))throw Error('Edge references a missing node.');e.port=e.port||'next';}
+ return f;
+}
+function persist(){try{localStorage.setItem(key,JSON.stringify(flow));}catch(e){log('Local storage unavailable. Save JSON to disk.');}}
+function changed(){
+ generated=null;$('rust').value='';if(!jsonDirty)$('json').value=JSON.stringify(flow,null,2);
+ persist();
+}
+function pending(){return jsonDirty||varsDirty||nodeDirty;}
+function guard(){if(pending())throw Error('Apply pending JSON, variable, or node-property edits first.');}
+function replace(f){flow=checkShape(clone(f));selected=null;jsonDirty=varsDirty=nodeDirty=false;$('program-name').value=flow.program.name||'Untitled';$('variables').value=JSON.stringify(flow.variables,null,2);changed();render();}
+function showTab(next){if(next!==tab&&pending()){log('Apply pending edits before switching tabs.');return;}tab=next;for(const t of ['graph','json','rust'])$(t+'-pane').hidden=t!==next;for(const b of document.querySelectorAll('[data-tab]'))b.classList.toggle('active',b.dataset.tab===next);}
+function summary(n){const d=n.data;if(n.type==='set_variable')return d.name+' = '+format(d.value);if(n.type==='print')return format(d.expression);if(n.type==='delay_ms')return format(d.duration)+' ms';if(n.type==='decision')return format(d.condition);if(n.type==='action')return d.description||'Custom Rust';return n.id;}
+function format(v){return typeof v==='string'?v:JSON.stringify(v);}
+function wires(){
+ const ns='http://www.w3.org/2000/svg',svg=$('wires');svg.replaceChildren();
+ const defs=document.createElementNS(ns,'defs'),marker=document.createElementNS(ns,'marker'),arrow=document.createElementNS(ns,'path');
+ for(const [k,v] of Object.entries({id:'arrow',markerWidth:8,markerHeight:8,refX:7,refY:4,orient:'auto'}))marker.setAttribute(k,v);
+ arrow.setAttribute('d','M0 0 L8 4 L0 8 Z');arrow.setAttribute('fill','#a5b8d0');marker.append(arrow);defs.append(marker);svg.append(defs);
+ const by=new Map(flow.nodes.map(n=>[n.id,n]));
+ for(const e of flow.edges){
+  const a=by.get(e.from),b=by.get(e.to);if(!a||!b)continue;
+  const x=a.position.x+102.5,y=a.position.y+82,tx=b.position.x+102.5,ty=b.position.y;
+  let d,labelx,labely;
+  if(ty>y+18){const mid=(y+ty)/2;d='M'+x+' '+y+' V'+mid+' H'+tx+' V'+ty;labelx=(x+tx)/2+6;labely=mid-6;}
+  else{const side=Math.max(a.position.x,b.position.x)+245+(e.port==='false'?22:0);d='M'+x+' '+y+' V'+(y+18)+' H'+side+' V'+Math.max(5,ty-18)+' H'+tx+' V'+ty;labelx=side+5;labely=(y+ty)/2;}
+  const p=document.createElementNS(ns,'path');p.setAttribute('d',d);p.setAttribute('fill','none');p.setAttribute('stroke',e.port==='true'?'#81cba1':e.port==='false'?'#e1ad75':'#a5b8d0');p.setAttribute('stroke-width','2');p.setAttribute('marker-end','url(#arrow)');svg.append(p);
+  if(e.port!=='next'){const t=document.createElementNS(ns,'text');t.setAttribute('x',labelx);t.setAttribute('y',labely);t.setAttribute('fill','#d6e4f5');t.setAttribute('font-size','12');t.textContent=e.port;svg.append(t);}
+ }
+}
+function resizeBoard(){const w=Math.max(1600,...flow.nodes.map(n=>n.position.x+400)),h=Math.max(1100,...flow.nodes.map(n=>n.position.y+180));$('board').style.width=w+'px';$('board').style.height=h+'px';$('wires').setAttribute('width',w);$('wires').setAttribute('height',h);}
+function render(){
+ $('nodes').replaceChildren();resizeBoard();
+ for(const n of flow.nodes){
+  const el=element('div');el.className='node'+(n.id===selected?' selected':'');el.dataset.kind=n.type;el.style.left=n.position.x+'px';el.style.top=n.position.y+'px';el.append(element('b',n.label||titles[n.type]),element('small',titles[n.type]),element('small',summary(n)));
+  el.tabIndex=0;el.setAttribute('role','button');el.setAttribute('aria-label',n.label||titles[n.type]);
+  el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(n.id);}};
+  el.onpointerdown=e=>{if(busy||e.button!==0||pending())return;if(!select(n.id,false))return;el.setPointerCapture(e.pointerId);const sx=e.clientX,sy=e.clientY,ox=n.position.x,oy=n.position.y;
+   el.onpointermove=ev=>{n.position.x=Math.min(40000,Math.max(0,ox+ev.clientX-sx));n.position.y=Math.min(40000,Math.max(0,oy+ev.clientY-sy));el.style.left=n.position.x+'px';el.style.top=n.position.y+'px';resizeBoard();wires();};
+   const end=()=>{el.onpointermove=null;el.onpointerup=null;el.onpointercancel=null;changed();};el.onpointerup=end;el.onpointercancel=end;
+  };
+  $('nodes').append(el);
+ }
+ wires();inspect();
+}
+function select(id,redraw=true){if(pending()){log('Apply pending properties before selecting a node.');return false;}selected=id;if(redraw)render();else{for(const e of $('nodes').children)e.classList.remove('selected');const index=flow.nodes.findIndex(n=>n.id===id);$('nodes').children[index]?.classList.add('selected');inspect();}return true;}
+function field(parent,name,input){const l=element('label',name);l.className='field';l.append(input);parent.append(l);return input;}
+function inspect(){
+ const box=$('inspector');box.replaceChildren();const n=flow.nodes.find(n=>n.id===selected);if(!n){box.append(element('p','Select a node.'));return;}
+ box.append(element('p',titles[n.type]+' · '+n.id));
+ const label=field(box,'Label',element('input'));label.value=n.label||titles[n.type];
+ const data=field(box,'Parameters (JSON)',element('textarea'));data.value=JSON.stringify(n.data,null,2);
+ label.oninput=data.oninput=()=>{nodeDirty=true;};
+ box.append(button('Apply properties',()=>{try{const value=JSON.parse(data.value);if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Parameters must be an object.');n.data=value;n.label=label.value;nodeDirty=false;changed();render();}catch(e){log(e.message);}}));
+ for(const port of catalog.kinds[n.type]){
+  const s=field(box,'Connect '+port+' to',element('select'));const empty=element('option','— Not connected —');empty.value='';s.append(empty);
+  for(const target of flow.nodes.filter(x=>x.type!=='start')){const o=element('option',(target.label||titles[target.type])+' ('+target.id+')');o.value=target.id;s.append(o);}
+  const old=flow.edges.find(e=>e.from===n.id&&e.port===port)?.to||'';s.value=old;s.onchange=()=>{if(pending()){s.value=old;log('Apply pending properties first.');return;}flow.edges=flow.edges.filter(e=>!(e.from===n.id&&e.port===port));if(s.value)flow.edges.push({from:n.id,to:s.value,port});changed();wires();inspect();};
+ }
+ box.append(button('Delete node',()=>{if(pending()){log('Apply pending properties first.');return;}if(!confirm('Delete this node and its connections?'))return;flow.nodes=flow.nodes.filter(x=>x.id!==n.id);flow.edges=flow.edges.filter(e=>e.from!==n.id&&e.to!==n.id);selected=null;changed();render();}));
+}
+function add(kind){if(pending()){log('Apply pending edits first.');return;}if(kind==='start'&&flow.nodes.some(n=>n.type==='start')){log('Only one Start node is allowed.');return;}if(flow.nodes.length>=300){log('Node limit reached.');return;}const id='n_'+crypto.randomUUID().replaceAll('-','').slice(0,16);const n={id,type:kind,label:titles[kind],data:clone(catalog.defaults[kind]),position:{x:$('viewport').scrollLeft+40+Math.random()*70,y:$('viewport').scrollTop+40+Math.random()*70}};flow.nodes.push(n);selected=id;changed();render();}
+function download(name,content,type){const a=element('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+async function scan(){const d=await request('/api/ports/'),old=$('port').value;$('port').replaceChildren();for(const p of d.ports){const o=element('option',p.device+' — '+p.description);o.value=p.device;$('port').append(o);}if(d.ports.some(p=>p.device===old))$('port').value=old;else if(d.ports.some(p=>p.device==='COM5'))$('port').value='COM5';}
+async function check(){const d=await request('/api/native/info/');ready=d.ready;log(d.output);}
+async function execute(action){guard();if(action==='flash'&&!confirm('Replace firmware on '+$('port').value+' with this flow?'))return;log(action==='flash'?'Building and flashing…':action==='build'?'Building native firmware…':'Validating flow…');const d=await request('/api/flow/operation/',{action,flow,port:$('port').value,confirm:action==='flash'});generated=d.rust;$('rust').value=d.rust;log(d.output);if(action==='generate')showTab('rust');if(action==='flash')await scan();}
+$('program-name').oninput=()=>{flow.program.name=$('program-name').value;changed();};
+$('new').onclick=()=>{if(pending()||!confirm('Replace current flow with a new flow?'))return;replace({version:1,program:{name:'Untitled',target:'esp32s3'},variables:[],nodes:[{id:'start',type:'start',label:'Start',position:{x:60,y:40},data:{}}],edges:[]});showTab('graph');};
+$('example').onclick=()=>{if(!pending()&&confirm('Replace current flow with the counter example?')){replace(catalog.sample);showTab('graph');}};
+$('open').onclick=()=>{if(!pending()&&confirm('Replace current flow with a JSON file?'))$('file').click();};
+$('file').onchange=async()=>{try{const f=$('file').files[0];if(f){if(f.size>450000)throw Error('Flow file too large.');replace(JSON.parse(await f.text()));showTab('graph');}}catch(e){log(e.message);}finally{$('file').value='';}};
+$('save').onclick=()=>{try{guard();download((flow.program.name||'program').replace(/[^a-z0-9_-]+/gi,'_')+'.espflow.json',JSON.stringify(flow,null,2),'application/json');}catch(e){log(e.message);}};
+$('json').oninput=()=>{jsonDirty=true;};$('variables').oninput=()=>{varsDirty=true;};
+$('apply-json').onclick=()=>{try{if(varsDirty||nodeDirty)throw Error('Apply other edits first.');replace(JSON.parse($('json').value));log('JSON applied. Validate before building.');}catch(e){log(e.message);}};
+$('apply-vars').onclick=()=>{try{const v=JSON.parse($('variables').value);if(!Array.isArray(v)||v.length>128||v.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw Error('Expected up to 128 variable objects.');flow.variables=v;varsDirty=false;changed();log('Variables applied.');}catch(e){log(e.message);}};
+for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>showTab(b.dataset.tab);
+for(const a of ['validate','generate','build','flash'])$(a).onclick=()=>task(()=>execute(a));
+$('scan').onclick=()=>task(scan);$('port').onchange=controls;$('toolchain').onclick=()=>task(check);
+$('serial').onclick=()=>task(async()=>log((await request('/api/device/',{action:'serial',port:$('port').value,baud:115200})).output));
+$('clear').onclick=()=>log('');$('copy-rust').onclick=()=>task(async()=>{if(!generated)throw Error('Generate Rust first.');await navigator.clipboard.writeText(generated);log('Rust copied.');});
+$('save-rust').onclick=()=>{if(generated)download('main.rs',generated,'text/plain');else log('Generate Rust first.');};
+window.addEventListener('beforeunload',e=>{if(pending()){e.preventDefault();e.returnValue='';}});
+task(async()=>{catalog=await request('/api/flow/catalog/');for(const kind of Object.keys(catalog.kinds))$('palette').append(button(titles[kind],()=>add(kind)));try{replace(JSON.parse(localStorage.getItem(key)||'null')||catalog.sample);}catch(e){replace(catalog.sample);log('Saved draft could not be restored: '+e.message);}await scan();await check();});
+</script></body></html>

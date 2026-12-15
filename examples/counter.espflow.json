@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "program": {
+    "name": "Counter demo",
+    "target": "esp32s3"
+  },
+  "variables": [
+    {
+      "name": "counter",
+      "type": "i32",
+      "initial": 0
+    }
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "type": "start",
+      "label": "Start",
+      "position": {
+        "x": 60,
+        "y": 40
+      },
+      "data": {}
+    },
+    {
+      "id": "loop",
+      "type": "loop_forever",
+      "label": "Main loop",
+      "position": {
+        "x": 60,
+        "y": 165
+      },
+      "data": {}
+    },
+    {
+      "id": "print",
+      "type": "print",
+      "label": "Print counter",
+      "position": {
+        "x": 60,
+        "y": 290
+      },
+      "data": {
+        "expression": "counter"
+      }
+    },
+    {
+      "id": "increment",
+      "type": "set_variable",
+      "label": "Increment counter",
+      "position": {
+        "x": 60,
+        "y": 415
+      },
+      "data": {
+        "name": "counter",
+        "value": "counter + 1"
+      }
+    },
+    {
+      "id": "delay",
+      "type": "delay_ms",
+      "label": "Wait one second",
+      "position": {
+        "x": 330,
+        "y": 415
+      },
+      "data": {
+        "duration": 1000
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "loop",
+      "port": "next"
+    },
+    {
+      "from": "loop",
+      "to": "print",
+      "port": "next"
+    },
+    {
+      "from": "print",
+      "to": "increment",
+      "port": "next"
+    },
+    {
+      "from": "increment",
+      "to": "delay",
+      "port": "next"
+    },
+    {
+      "from": "delay",
+      "to": "loop",
+      "port": "next"
+    }
+  ]
+}
