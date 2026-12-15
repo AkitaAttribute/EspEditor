@@ -17,18 +17,67 @@ PROJECT = ROOT / ".native" / "project"
 TARGET = "xtensa-esp32s3-none-elf"
 
 
+def windows_environment():
+    """Read newly installed user/system variables without restarting Windows."""
+    if os.name != "nt":
+        return {}
+    import winreg
+    values = {}
+    for hive, key in ((winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                      (winreg.HKEY_CURRENT_USER, r"Environment")):
+        try:
+            with winreg.OpenKey(hive, key) as registry:
+                for name in ("Path", "CARGO_HOME", "RUSTUP_HOME"):
+                    try:
+                        value, _ = winreg.QueryValueEx(registry, name)
+                    except OSError:
+                        continue
+                    if isinstance(value, str):
+                        name = name.upper()
+                        value = os.path.expandvars(value)
+                        values[name] = os.pathsep.join(filter(None, (values.get(name), value))) if name == "PATH" else value
+        except OSError:
+            continue
+    return values
+
+
 def env():
     result = os.environ.copy()
+    fresh = windows_environment()
+    for name in ("CARGO_HOME", "RUSTUP_HOME"):
+        if fresh.get(name) and (not result.get(name) or not Path(result[name]).exists()):
+            result[name] = fresh[name]
     cargo_home = Path(result.get("CARGO_HOME", str(Path.home() / ".cargo")))
-    result["PATH"] = os.pathsep.join([str(ROOT / ".native" / "tools"),
-                                      str(cargo_home / "bin"), result.get("PATH", "")])
+    paths = [str(ROOT / ".native" / "tools"), str(cargo_home / "bin"),
+             str(Path.home() / ".cargo" / "bin")]
+    if result.get("USERPROFILE"):
+        paths.append(str(Path(result["USERPROFILE"]) / ".cargo" / "bin"))
+    # Espup installations can also contain a bundled Xtensa GCC.
+    rustup_home = Path(result.get("RUSTUP_HOME", str(Path.home() / ".rustup")))
+    xtensa = rustup_home / "toolchains" / "esp" / "xtensa-esp-elf"
+    for directory in sorted(xtensa.glob("*/xtensa-esp-elf/bin")):
+        paths.append(str(directory))
+    paths.extend([result.get("PATH", ""), fresh.get("PATH", "")])
+    result["PATH"] = os.pathsep.join(dict.fromkeys(filter(None, paths)))
     return result
 
+
+def resolve_tool(name, environment):
+    # On Windows CreateProcess does not reliably search the PATH supplied
+    # only in subprocess env. Resolve the full executable path ourselves.
+    executable = shutil.which(name, path=environment.get("PATH", ""))
+    if executable:
+        return str(Path(executable).resolve())
+    from espeditor import DeviceError
+    raise DeviceError("Executable not found: " + name +
+                      ". Click Install Rust setup to install the missing component.")
 
 def command(args, cwd=None, timeout=900):
     from espeditor import DeviceError
     try:
-        result = subprocess.run(args, cwd=cwd, env=env(), capture_output=True,
+        environment = env()
+        executable = resolve_tool(args[0], environment)
+        result = subprocess.run([executable, *args[1:]], cwd=cwd, env=environment, capture_output=True,
                                 encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise DeviceError("Native command timed out: " + args[0]) from exc
@@ -42,12 +91,24 @@ def command(args, cwd=None, timeout=900):
 
 def status():
     from espeditor import DeviceError
-    try:
-        rust = command(["rustup", "run", "esp", "rustc", "--version"], timeout=15)
-        flash = command(["espflash", "--version"], timeout=15)
-        return {"ready": True, "output": rust + "\n" + flash}
-    except DeviceError as exc:
-        return {"ready": False, "output": str(exc)}
+    checks = [
+        ("Rustup", ["rustup", "--version"]),
+        ("ESP32 Rust compiler", ["rustup", "run", "esp", "rustc", "--version"]),
+        ("ESP32 Cargo", ["rustup", "run", "esp", "cargo", "--version"]),
+        ("ESPflash", ["espflash", "--version"]),
+    ]
+    components, output = {}, []
+    for label, args in checks:
+        try:
+            value = command(args, timeout=15)
+            components[label] = True
+            output.append(label + ": " + value)
+        except (DeviceError, OSError) as exc:
+            components[label] = False
+            output.append(label + ": " + str(exc))
+    missing = [label for label, ok in components.items() if not ok]
+    return {"ready": not missing, "components": components, "missing": missing,
+            "output": "\n".join(output)}
 
 
 def build(source):

@@ -32,6 +32,11 @@ def worker():
     from espeditor import LOCK
     global PROCESS
     try:
+        existing = native.status()
+        if existing["ready"]:
+            with STATE_LOCK:
+                STATE.update(state="success", message="Existing Rust installation reused.\n" + existing["output"])
+            return
         LOG.parent.mkdir(parents=True, exist_ok=True)
         with LOG.open("wb") as output:
             command = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c",
@@ -40,7 +45,9 @@ def worker():
                                        stdin=subprocess.DEVNULL, stdout=output,
                                        stderr=subprocess.STDOUT)
             rc = PROCESS.wait()
-        result = native.status() if rc == 0 else {"ready": False, "output": f"Installer exited with code {rc}."}
+        result = native.status()
+        if rc != 0:
+            result["output"] = f"Installer exited with code {rc}.\n" + result["output"]
         with STATE_LOCK:
             STATE.update(state="success" if result["ready"] else "failed",
                          message=result["output"])

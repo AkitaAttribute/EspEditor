@@ -23,7 +23,7 @@ function controls(){
   $('translate').disabled=busy||$('advanced').checked;
   $('build').disabled=busy||!ready;$('flash').disabled=busy||!ready||!$('port').value;
   $('source').readOnly=busy||$('advanced').checked;$('rust').readOnly=busy||!$('advanced').checked;
-  $('state').textContent=busy?'Working…':ready?'Rust toolchain ready':'Rust setup required';
+  $('state').textContent=busy?'Working…':ready?'Rust toolchain ready':'Rust component missing (see output)';
 }
 async function task(fn){if(busy)return;busy=true;controls();try{await fn();}catch(e){log('Error: '+e.message);}finally{busy=false;controls();}}
 async function request(url,body){const r=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||r.statusText);return d;}

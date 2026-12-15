@@ -14,6 +14,8 @@ if errorlevel 1 goto failed
 where rustup >nul 2>&1
 if errorlevel 1 goto failed
 :tools
+rustup run esp rustc --version >nul 2>&1
+if not errorlevel 1 goto flasher
 where espup >nul 2>&1
 if not errorlevel 1 goto compiler
 echo Downloading Espressif toolchain installer...

@@ -32,7 +32,7 @@ dialog{background:#222936;color:inherit;border:1px solid #49566b;border-radius:9
 <script>
 const $=id=>document.getElementById(id);
 const key='espeditor-flow-v1', clone=x=>JSON.parse(JSON.stringify(x));
-let firmwareItems=[],setupRunning=false,updateRestarting=false;
+let firmwareItems=[],setupRunning=false,updateRestarting=false,missingRust=[];
 let flow, catalog, selected=null, tab='graph', busy=false, ready=false, jsonDirty=false, varsDirty=false, nodeDirty=false, generated=null;
 const titles={start:'Start',set_variable:'Set variable',print:'Print / log',delay_ms:'Delay (ms)',decision:'Decision',loop_forever:'Loop marker',action:'Custom Rust action',stop:'Stop',pet_time:'Advance pet time',pet_input:'Read comfort input',pet_render:'Render pet'};
 const csrf=()=>document.cookie.split('; ').find(x=>x.startsWith('csrftoken='))?.split('=')[1];
@@ -52,7 +52,7 @@ function controls(){
  $('toolchain').disabled=busy||setupRunning||updateRestarting;
  $('git-update').disabled=busy||setupRunning||updateRestarting;
  $('read-device').disabled=busy||setupRunning||updateRestarting||!$('port').value;
- $('status').textContent=updateRestarting?'Restarting ESPeditor…':setupRunning?'Installing Rust…':busy?'Working…':ready?'Rust ready':'Rust setup required';
+ $('status').textContent=updateRestarting?'Restarting ESPeditor…':setupRunning?'Installing Rust…':busy?'Working…':ready?'Rust ready':missingRust.length?'Missing: '+missingRust.join(', '):'Checking Rust setup';
 }
 async function task(fn){if(busy||updateRestarting)return;busy=true;controls();try{await fn();}catch(e){log('Error: '+e.message);}finally{busy=false;controls();}}
 function checkShape(f){
@@ -129,7 +129,7 @@ function inspect(){
 function add(kind){if(pending()){log('Apply pending edits first.');return;}if(kind==='start'&&flow.nodes.some(n=>n.type==='start')){log('Only one Start node is allowed.');return;}if(flow.nodes.length>=300){log('Node limit reached.');return;}const id='n_'+crypto.randomUUID().replaceAll('-','').slice(0,16);const n={id,type:kind,label:titles[kind],data:clone(catalog.defaults[kind]),position:{x:$('viewport').scrollLeft+40+Math.random()*70,y:$('viewport').scrollTop+40+Math.random()*70}};flow.nodes.push(n);selected=id;changed();render();}
 function download(name,content,type){const a=element('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 async function scan(){const d=await request('/api/ports/'),old=$('port').value;$('port').replaceChildren();for(const p of d.ports){const o=element('option',p.device+' — '+p.description);o.value=p.device;$('port').append(o);}if(d.ports.some(p=>p.device===old))$('port').value=old;else if(d.ports.some(p=>p.device==='COM5'))$('port').value='COM5';}
-async function check(){const d=await request('/api/native/info/');ready=d.ready;log(d.output);}
+async function check(){const d=await request('/api/native/info/');ready=d.ready;missingRust=d.missing||[];log(d.output);}
 async function execute(action){guard();if(action==='flash'&&!confirm('Replace firmware on '+$('port').value+' with this flow?'))return;log(action==='flash'?'Building and flashing…':action==='build'?'Building native firmware…':'Validating flow…');const d=await request('/api/flow/operation/',{action,flow,port:$('port').value,confirm:action==='flash'});generated=d.rust;$('rust').value=d.rust;log(d.output);if(action==='generate')showTab('rust');if(action==='flash')await scan();}
 $('program-name').oninput=()=>{flow.program.name=$('program-name').value;changed();};
 $('new').onclick=()=>{if(pending()||!confirm('Replace current flow with a new flow?'))return;replace({version:1,program:{name:'Untitled',target:'esp32s3'},variables:[],nodes:[{id:'start',type:'start',label:'Start',position:{x:60,y:40},data:{}}],edges:[]});showTab('graph');};
@@ -199,7 +199,7 @@ async function pollSetup(){
   controls();
   if(setupRunning){setTimeout(pollSetup,1000);return;}
   if(d.state==='success'||d.state==='failed'){
-   const s=await request('/api/native/info/');ready=s.ready;controls();
+   const s=await request('/api/native/info/');ready=s.ready;missingRust=s.missing||[];controls();
    if(d.state==='success'&&!ready)log(d.output+'\n'+s.output);
   }
  }catch(e){log('Setup status unavailable: '+e.message);if(setupRunning)setTimeout(pollSetup,2500);}

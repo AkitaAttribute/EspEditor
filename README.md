@@ -213,3 +213,13 @@ redraws only on visible state changes using 8-row QSPI DMA strips.
 The native Rust example is based on the current esp-hal 1.3.0 API and
 requires a compatible recent Xtensa Rust toolchain. Hardware testing
 is required to confirm display, timing and touch on the physical board.
+
+
+### Existing Rust installations
+
+Check Rust setup now checks Rustup, the ESP32-specific compiler, Cargo and
+ESPflash separately, resolves absolute executable paths using the current
+environment and freshly read Windows registry PATH, and reuses existing
+components. Install Rust setup is idempotent and skips a complete installation.
+The status panel identifies missing components rather than assuming all of
+Rust is absent. Standard desktop Rust alone is not the ESP32 Xtensa toolchain.
