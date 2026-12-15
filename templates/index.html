@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESPeditor</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui,sans-serif;background:#16191e;color:#e5e9ef}
+*{box-sizing:border-box}body{margin:0;height:100dvh;display:flex;flex-direction:column}
+header,.bar{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem;padding:.75rem;background:#232831;border-bottom:1px solid #39404b}
+header strong{font-size:1.25rem;margin-right:1rem}button,input,select{font:inherit;color:inherit;background:#303744;border:1px solid #4b5565;border-radius:5px;padding:.45rem .65rem}
+button{cursor:pointer}button:hover{background:#404b5b}button:disabled{opacity:.45;cursor:default}
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(180px,255px) 1fr}
+aside{overflow:auto;background:#1c2027;border-right:1px solid #39404b;padding:.8rem}
+aside button{display:block;width:100%;text-align:left;margin:.25rem 0;overflow-wrap:anywhere}
+section{display:flex;flex-direction:column;min-width:0;min-height:0}
+#filename{flex:1;min-width:120px}#editor{flex:1;min-height:100px;resize:none;border:0;padding:1rem;background:#16191e;color:#f0f3f7;font:15px/1.55 Consolas,monospace;tab-size:4;outline:none}
+#console{height:24vh;min-height:90px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:.8rem;background:#101216;font:13px/1.5 Consolas,monospace}
+#command{flex:1;min-width:100px}#status{margin-left:auto;color:#b5c1d0}#folder{overflow-wrap:anywhere}small{color:#aab4c1}
+@media(max-width:600px){main{grid-template-columns:120px 1fr}aside{padding:.3rem}header{padding:.4rem}}
+</style>
+</head>
+<body>
+<header><strong>ESPeditor</strong><select id="port" aria-label="Serial port"></select><button id="scan">Refresh ports</button><button id="connect">Connect</button><button id="disconnect">Disconnect</button><span id="status">Not connected</span></header>
+<main>
+<aside><div class="bar" style="padding:0;background:none;border:0"><b>Device files</b></div>
+<p id="folder">/</p><button id="up">Parent folder</button><button id="refresh">Refresh files</button><button id="new">New file</button><button id="mkdir">New folder</button><div id="files"></div></aside>
+<section><div class="bar"><input id="filename" aria-label="Device filename" value="/main.py"><button id="save">Save to ESP</button><button id="run">Run code</button><small id="dirty"></small></div>
+<textarea id="editor" spellcheck="false" autocapitalize="off" aria-label="Python source" placeholder="# Write MicroPython code here"></textarea>
+<div class="bar"><b>Console</b><button id="sample">Read serial (2s)</button><select id="baud" aria-label="Serial baud"><option>115200</option><option>9600</option><option>57600</option><option>230400</option><option>460800</option><option>921600</option></select><button id="clear">Clear</button></div>
+<pre id="console" aria-live="polite">Select a port and connect. File editing requires MicroPython.</pre>
+<div class="bar"><input id="command" placeholder="MicroPython command, e.g. print(123)" aria-label="MicroPython command"><button id="execute">Execute</button></div>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let connected = null, folder = '/', dirty = false, busy = false;
+const csrf = () => document.cookie.split('; ').find(x=>x.startsWith('csrftoken='))?.split('=')[1];
+const log = text => { $('console').textContent += '\n'+String(text || '(no output)'); $('console').scrollTop=$('console').scrollHeight; };
+function controls(){
+  for(const id of ['up','refresh','new','mkdir','save','run','execute','disconnect']) $(id).disabled=busy||!connected;
+  for(const id of ['connect','scan','port','sample']) $(id).disabled=busy;
+  $('filename').disabled=busy; $('editor').readOnly=busy;
+  for(const button of $('files').querySelectorAll('button')) button.disabled=busy||!connected;
+  $('status').textContent=busy?'Working…':connected?'Connected: '+connected:'Not connected';
+}
+function mark(value){dirty=value;$('dirty').textContent=value?'Unsaved':'';}
+function discard(){return !dirty||confirm('Discard unsaved changes?');}
+async function api(action, args={}, port=connected){
+  const response=await fetch('/api/device/',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},body:JSON.stringify({action,port,...args})});
+  const data=await response.json(); if(!response.ok)throw Error(data.error||response.statusText);return data;
+}
+async function task(fn){if(busy)return;busy=true;controls();try{await fn();}catch(e){log('Error: '+e.message);}finally{busy=false;controls();}}
+async function scan(){
+  const response=await fetch('/api/ports/');if(!response.ok)throw Error('Port scan failed');
+  const data=await response.json(), old=$('port').value;
+  $('port').replaceChildren();
+  for(const p of data.ports){const option=document.createElement('option');option.value=p.device;option.textContent=p.device+' — '+p.description;$('port').append(option);}
+  if(data.ports.some(p=>p.device===old))$('port').value=old;
+  else if(data.ports.some(p=>p.device==='COM5'))$('port').value='COM5';
+  if(!data.ports.length)log('No serial ports found.');
+}
+const join=(dir,name)=>(dir==='/'?'':dir)+'/'+name;
+function show(files,dir){
+  folder=dir;$('folder').textContent=folder;$('files').replaceChildren();
+  files.sort((a,b)=>Number(b.directory)-Number(a.directory)||a.name.localeCompare(b.name));
+  for(const file of files){
+    const button=document.createElement('button');button.textContent=(file.directory?'[dir] ':'')+file.name;
+    button.onclick=()=>task(async()=>{
+      const target=join(folder,file.name);
+      if(file.directory){await browse(target);return;}
+      if(!discard())return;
+      const data=await api('read',{path:target});$('filename').value=target;$('editor').value=data.text;mark(false);
+    });
+    $('files').append(button);
+  }
+}
+async function browse(dir){show((await api('list',{path:dir})).files,dir);}
+$('scan').onclick=()=>task(scan);
+$('connect').onclick=()=>task(async()=>{
+  if(!discard())return;
+  const port=$('port').value;if(!port)throw Error('Select a port.');
+  const data=await api('connect',{},port);
+  connected=port;$('editor').value='';$('filename').value='/main.py';mark(false);show(data.files,'/');log(data.output);
+});
+$('disconnect').onclick=()=>{if(!discard())return;connected=null;$('files').replaceChildren();$('editor').value='';mark(false);controls();};
+$('port').onchange=()=>{if(connected&&$('port').value!==connected){$('port').value=connected;log('Disconnect before changing ports.');}};
+$('refresh').onclick=()=>task(()=>browse(folder));
+$('up').onclick=()=>task(()=>browse(folder.split('/').slice(0,-1).join('/')||'/'));
+$('new').onclick=()=>{if(!discard())return;const name=prompt('Filename','script.py');if(!name)return;$('filename').value=join(folder,name);$('editor').value='';mark(true);$('editor').focus();};
+$('mkdir').onclick=()=>task(async()=>{const name=prompt('Folder name');if(name){await api('mkdir',{path:join(folder,name)});await browse(folder);}});
+$('save').onclick=()=>task(async()=>{
+  const filename=$('filename').value;
+  if(!confirm('Write '+filename+' to '+connected+'? Existing files will be replaced.'))return;
+  log((await api('save',{path:filename,text:$('editor').value})).output);mark(false);await browse(folder);
+});
+$('run').onclick=()=>task(async()=>log((await api('run',{text:$('editor').value})).output));
+$('execute').onclick=()=>task(async()=>log((await api('exec',{text:$('command').value})).output));
+$('command').onkeydown=e=>{if(e.key==='Enter'){$('execute').click();}};
+$('sample').onclick=()=>task(async()=>{const port=$('port').value;if(!port)throw Error('Select a port.');log((await api('serial',{baud:Number($('baud').value)},port)).output);});
+$('clear').onclick=()=>{$('console').textContent='';};
+$('editor').oninput=$('filename').oninput=()=>mark(true);
+$('editor').onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();const t=e.target;t.setRangeText('    ',t.selectionStart,t.selectionEnd,'end');mark(true);}};
+window.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();$('save').click();}});
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+controls();task(scan);
+</script>
+</body></html>
