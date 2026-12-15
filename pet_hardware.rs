@@ -32,6 +32,7 @@ pub struct Hardware {
     button_edge: Debounce,
     touch_edge: Debounce,
     last_heartbeat: u64,
+    co5300: bool,
 }
 fn now() -> u64 { Instant::now().duration_since_epoch().as_millis() }
 fn command(spi: &mut SpiDma<'static,Blocking>, cmd: u8, data: &[u8]) {
@@ -44,6 +45,38 @@ fn command(spi: &mut SpiDma<'static,Blocking>, cmd: u8, data: &[u8]) {
     spi.half_duplex_write(DataMode::Single, Command::None, Address::None,
         0,&packet[..4+data.len()]).unwrap_or_else(|e| panic!("LCD command 0x{:02x}: {:?}",cmd,e));
 }
+fn read_register(spi: &mut SpiDma<'static,Blocking>, reg: u8) -> Option<u8> {
+    // Waveshare's reference read: 03 00 REG 00, then sample SIO0.
+    let mut value=[0u8;1];
+    match spi.half_duplex_read(DataMode::Single,Command::_8Bit(0x03,DataMode::Single),
+        Address::_24Bit(u32::from(reg)<<8,DataMode::Single),0,&mut value) {
+        Ok(())=>Some(value[0]),
+        Err(e)=>{println!("[pet] LCD register 0x{:02x} read failed: {:?}",reg,e);None}
+    }
+}
+fn select_panel(spi: &mut SpiDma<'static,Blocking>, fallback_co5300: bool, force: bool) -> bool {
+    let a=read_register(spi,0xda);
+    let b=read_register(spi,0xda);
+    let c=read_register(spi,0xda);
+    println!("[pet] LCD ID register 0xDA (3 reads): {:02x?}, {:02x?}, {:02x?}",a,b,c);
+    if force {
+        println!("[pet] Manual controller override selected");
+        return fallback_co5300;
+    }
+    // Factory code selects SH8601 only when register 0xDA returns 0x86;
+    // otherwise it uses CO5300, for which its expected ID is 0xFF.
+    // All-high is ambiguous (could be an undriven bus), so say so explicitly.
+    if [a,b,c].iter().filter(|v| **v==Some(0x86)).count()>=2 {
+        println!("[pet] SH8601 ID confirmed");
+        return false;
+    }
+    if a==Some(0xff)&&b==a&&c==a {
+        println!("[pet] All-high ID: using vendor CO5300 path; ID alone does not prove communication");
+        return true;
+    }
+    println!("[pet] LCD ID inconclusive; using configured fallback");
+    fallback_co5300
+}
 fn strip(spi: &mut SpiDma<'static,Blocking>, y: usize, rows: usize, x_offset:u16, pixels:&[u8]) {
     let x0=x_offset.to_be_bytes();
     let x1=(W as u16-1+x_offset).to_be_bytes();
@@ -55,9 +88,9 @@ fn strip(spi: &mut SpiDma<'static,Blocking>, y: usize, rows: usize, x_offset:u16
         Address::_24Bit(0x002c00,DataMode::Single),0,pixels).unwrap();
 }
 impl Hardware {
-    pub fn new(p: Peripherals, c: Config) -> Self {
+    pub fn new(p: Peripherals, c: Config, force_panel: bool) -> Self {
         let delay=Delay::new();
-        println!("[pet] Initializing panel: {}", if c.co5300 {"CO5300"}else{"SH8601"});
+        println!("[pet] Initializing AMOLED; preferred controller: {}", if c.co5300 {"CO5300"}else{"SH8601"});
         let power=Output::new(p.GPIO42,Level::High,OutputConfig::default());
         let mut reset=Output::new(p.GPIO21,Level::High,OutputConfig::default());
         delay.delay_millis(120);
@@ -67,22 +100,38 @@ impl Hardware {
         // esp-hal 1.3 requires checked DMA-aligned references, not raw slices.
         let rx_buf = DmaRxBuf::new(DmaAlignedMut::new(rd).unwrap(), DmaAlignedMut::new(rx).unwrap()).unwrap();
         let tx_buf = DmaTxBuf::new(DmaAlignedMut::new(td).unwrap(), DmaAlignedMut::new(tx).unwrap()).unwrap();
-        let mut spi=Spi::new(p.SPI2,SpiConfig::default().with_frequency(Rate::from_mhz(20)).with_mode(Mode::_0)).unwrap()
+        let mut spi=Spi::new(p.SPI2,SpiConfig::default().with_frequency(Rate::from_mhz(1)).with_mode(Mode::_0)).unwrap()
             .with_sck(p.GPIO10).with_cs(p.GPIO9).with_sio0(p.GPIO11).with_sio1(p.GPIO12)
             .with_sio2(p.GPIO13).with_sio3(p.GPIO14).with_dma(p.DMA_CH0)
             .with_buffers(rx_buf,tx_buf);
-        println!("[pet] QSPI DMA configured");
+        println!("[pet] QSPI DMA configured at 1 MHz for register probe");
+        let co5300=select_panel(&mut spi,c.co5300,force_panel);
+        println!("[pet] Selected controller: {}",if co5300 {"CO5300"}else{"SH8601"});
+        // Reinitialize after the ID transaction; reference reset timing.
+        reset.set_low();delay.delay_millis(120);reset.set_high();delay.delay_millis(120);
+        spi.apply_config(&SpiConfig::default().with_frequency(Rate::from_mhz(4)).with_mode(Mode::_0)).unwrap();
         // Match the vendor driver: MADCTL and RGB565 before sleep-out.
         command(&mut spi,0x36,&[0x00]);command(&mut spi,0x3a,&[0x55]);
         command(&mut spi,0x11,&[]);delay.delay_millis(120);
         println!("[pet] Sleep-out command transmitted");
-        if c.co5300 {command(&mut spi,0xc4,&[0x80]);command(&mut spi,0x63,&[0xff]);}
+        if co5300 {command(&mut spi,0xc4,&[0x80]);command(&mut spi,0x63,&[0xff]);}
         else {command(&mut spi,0x44,&[0x01,0xd1]);command(&mut spi,0x35,&[0x00]);}
         command(&mut spi,0x53,&[0x20]);delay.delay_millis(10);
         command(&mut spi,0x51,&[0x00]);delay.delay_millis(10);
         command(&mut spi,0x29,&[]);delay.delay_millis(10);
         command(&mut spi,0x51,&[0xff]);delay.delay_millis(10);
         println!("[pet] Display-on and maximum brightness commands transmitted");
+        println!("[pet] Panel status: power mode 0x0A={:02x?}, pixel format 0x0C={:02x?}",read_register(&mut spi,0x0a),read_register(&mut spi,0x0c));
+        // Use a conservative pixel clock, with the original QSPI wire format.
+        spi.apply_config(&SpiConfig::default().with_frequency(Rate::from_mhz(20)).with_mode(Mode::_0)).unwrap();
+        println!("[pet] Startup display test: solid white for 750 ms");
+        let white=[0xffu8;BYTES];
+        for y in (0..W).step_by(ROWS) {
+            let rows=ROWS.min(W-y);
+            strip(&mut spi,y,rows,if co5300 {6}else{0},&white[..rows*W*2]);
+        }
+        delay.delay_millis(750);
+        println!("[pet] Startup display test transfer completed");
         let mut touch=I2c::new(p.I2C0,I2cConfig::default().with_frequency(Rate::from_khz(400))).unwrap()
             .with_sda(p.GPIO47).with_scl(p.GPIO48);
         match touch.write(0x38u8,&[0,0]) {
@@ -92,7 +141,7 @@ impl Hardware {
         let button=Input::new(p.GPIO0,InputConfig::default().with_pull(Pull::Up));
         let mut game=Game::new(c,now());let frame=game.update(now());
         let mut hw=Self{spi,touch,button,_power:power,_reset:reset,game,frame,last:None,
-            button_edge:Debounce::default(),touch_edge:Debounce::default(),last_heartbeat:0};
+            button_edge:Debounce::default(),touch_edge:Debounce::default(),last_heartbeat:0,co5300};
         println!("[pet] Drawing initial frame");
         hw.render();
         println!("[pet] Initial frame transmitted; game loop running");
@@ -132,7 +181,7 @@ impl Hardware {
                     pixels[offset]=color[0];pixels[offset+1]=color[1];
                 }
             }
-            strip(&mut self.spi,y,rows,if cfg.co5300 {6}else{0},&pixels[..rows*W*2]);
+            strip(&mut self.spi,y,rows,if self.co5300 {6}else{0},&pixels[..rows*W*2]);
         }
         self.last=Some(self.frame);
     }

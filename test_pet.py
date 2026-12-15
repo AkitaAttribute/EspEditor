@@ -60,3 +60,16 @@ class PetTests(SimpleTestCase):
         self.assertLess(rust.index("command(&mut spi,0x51,&[0xff])"), rust.index("hw.render()"))
         self.assertIn("[pet] Initial frame transmitted", rust)
         self.assertIn("[pet] Alive:", rust)
+
+
+    def test_controller_probe_and_manual_override(self):
+        rust=compile_flow(SAMPLE)
+        self.assertIn("read_register(spi,0xda)",rust)
+        self.assertIn("Some(0x86)",rust)
+        self.assertIn("Some(0xff)",rust)
+        self.assertIn("Startup display test: solid white",rust)
+        self.assertIn("if self.co5300 {6}else{0}",rust)
+        self.assertIn("co5300: true}, false);",rust)
+        override=deepcopy(SAMPLE)
+        next(n for n in override["nodes"] if n["type"]=="pet_config")["data"]["panel"]="force_sh8601"
+        self.assertIn("co5300: false}, true);",compile_flow(override))

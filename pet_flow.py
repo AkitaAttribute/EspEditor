@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent
 SAMPLE = json.loads((ROOT / "examples" / "virtual_pet.espflow.json").read_text(encoding="utf-8"))
 PET_KINDS = {"pet_time": ["next"], "pet_input": ["next"], "pet_render": ["next"]}
 CONFIG_KIND = "pet_config"
-CONFIG_DEFAULTS = {"segments":5,"segment_ms":5000,"blank_ms":5000,"blink_ms":500,"rim_px":8,"gap_px":4,"rotation":270,"panel":"sh8601"}
+CONFIG_DEFAULTS = {"segments":5,"segment_ms":5000,"blank_ms":5000,"blink_ms":500,"rim_px":8,"gap_px":4,"rotation":270,"panel":"auto"}
 CONFIG_FIELDS = [
     {"key": "segments", "label": "Segment count", "min": 1, "max": 120},
     {"key": "segment_ms", "label": "Time per segment (ms)", "min": 100, "max": 3600000},
@@ -17,7 +17,7 @@ CONFIG_FIELDS = [
     {"key": "rim_px", "label": "Rim thickness (px)", "min": 5, "max": 10},
     {"key": "gap_px", "label": "Segment gap (px)", "min": 0, "max": 12},
     {"key": "rotation", "label": "Display rotation (degrees)", "options": [0, 90, 180, 270]},
-    {"key": "panel", "label": "Display controller", "options": ["sh8601", "co5300"]},
+    {"key": "panel", "label": "Display controller (auto or force)", "options": ["auto", "sh8601", "co5300", "force_sh8601", "force_co5300"]},
 ]
 
 
@@ -60,8 +60,8 @@ def profile(program, nodes):
                         ("blink_ms",50,3600000),("rim_px",5,10),("gap_px",0,12)):
         if type(c.get(key)) is not int or not lo <= c[key] <= hi:
             raise CompileError(f"Pet configuration: {key} must be an integer between {lo} and {hi}.")
-    if c.get("rotation") not in (0,90,180,270) or c.get("panel") not in ("sh8601","co5300"):
-        raise CompileError("Choose rotation 0/90/180/270 and panel sh8601/co5300.")
+    if c.get("rotation") not in (0,90,180,270) or c.get("panel") not in ("auto","sh8601","co5300","force_sh8601","force_co5300"):
+        raise CompileError("Choose rotation 0/90/180/270 and a valid display controller mode.")
     if c["blink_ms"] > c["segment_ms"]:
         raise CompileError("Blink interval must not exceed segment duration.")
     if c["gap_px"] * c["segments"] >= 1400:
@@ -74,6 +74,7 @@ def rust_parts(c):
     source = "\nmod pet_logic {\n" + (ROOT / "pet_logic.rs").read_text(encoding="utf-8") + "\n}\n"
     source += "\nmod pet_hardware {\n" + (ROOT / "pet_hardware.rs").read_text(encoding="utf-8") + "\n}\n"
     fields = ", ".join(f"{k}: {c[k]}" for k in ("segments","segment_ms","blank_ms","blink_ms","rim_px","gap_px","rotation"))
-    fields += ", co5300: " + ("true" if c["panel"]=="co5300" else "false")
-    init = "    let mut pet = pet_hardware::Hardware::new(_peripherals, pet_logic::Config {" + fields + "});"
+    fields += ", co5300: " + ("true" if c["panel"] in ("auto","co5300","force_co5300") else "false")
+    force = "true" if c["panel"].startswith("force_") else "false"
+    init = "    let mut pet = pet_hardware::Hardware::new(_peripherals, pet_logic::Config {" + fields + "}, " + force + ");"
     return source, init
