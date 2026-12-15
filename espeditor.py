@@ -192,6 +192,7 @@ def operation(request):
 import firmware
 import native
 import flow
+import rust_setup
 
 urlpatterns = [path("", flow.index),
                path("api/flow/catalog/", flow.catalog),
@@ -199,6 +200,8 @@ urlpatterns = [path("", flow.index),
                path("micropython/", index),
                path("native/", native.index),
                path("api/native/info/", native.information),
+               path("api/native/setup/", rust_setup.start),
+               path("api/native/setup/status/", rust_setup.progress),
                path("api/native/operation/", native.operation),
                path("api/firmware/", firmware.catalog),
                path("api/firmware/operation/", firmware.operation),

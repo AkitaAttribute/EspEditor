@@ -9,7 +9,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
-      - run: python manage.py test tests test_firmware test_native test_flow
+      - run: python manage.py test tests test_firmware test_native test_flow test_setup
 
   native-build:
     runs-on: ubuntu-latest

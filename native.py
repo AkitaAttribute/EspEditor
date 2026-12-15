@@ -33,7 +33,7 @@ def command(args, cwd=None, timeout=900):
     except subprocess.TimeoutExpired as exc:
         raise DeviceError("Native command timed out: " + args[0]) from exc
     except FileNotFoundError as exc:
-        raise DeviceError("Tool not installed: " + args[0] + ". Run setup_rust.bat first.") from exc
+        raise DeviceError("Tool not installed: " + args[0] + ". Use Install Rust setup in ESPeditor first.") from exc
     output = (result.stdout + "\n" + result.stderr).strip()
     if result.returncode:
         raise DeviceError(output[-24000:] or "Native command failed.")

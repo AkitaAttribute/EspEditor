@@ -113,3 +113,21 @@ Run setup_rust.bat once if needed, then Check Rust setup in the UI. Flash
 replaces firmware. Advanced Rust / Python-like and MicroPython / firmware
 recovery remain accessible in the header. Run all tests with
 python manage.py test tests test_firmware test_native test_flow.
+
+
+### Firmware and toolchain controls
+
+The default flow workspace now has a dedicated firmware dropdown with the
+current flow (native Rust), downloadable MicroPython and Waveshare recovery
+images, and a custom local binary. Select an entry and use Flash selected
+firmware. Prebuilt binaries can be downloaded or flashed before Rust is
+installed. Native Rust is compiled application firmware, not a generic
+interpreter image. The factory recovery option requires confirmation of the
+correct board variant.
+
+Use Install Rust setup in the main toolbar to install Rustup, the ESP32-S3
+toolchain and espflash directly from the browser. Setup runs locally on the
+Windows computer, does not flash the board, reports progress in the output
+panel, and enables native builds after successful installation. Existing
+components are reused. setup_rust.bat remains an optional manual fallback.
+Advanced source and MicroPython file editors are grouped under Advanced tools.

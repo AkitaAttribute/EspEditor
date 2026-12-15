@@ -3,9 +3,12 @@
 <title>ESPeditor — Flow workspace</title>
 <style>
 :root{color-scheme:dark;font:14px system-ui,sans-serif;background:#151922;color:#e3e9f2}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column}header,.toolbar,.tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:#222936;border-bottom:1px solid #384458}header b{font-size:19px;margin-right:12px}a{color:#a8caff}button,input,select,textarea{font:inherit;color:inherit;background:#293345;border:1px solid #49566b;border-radius:5px;padding:7px}button{cursor:pointer}button:hover{background:#374965}button:disabled{opacity:.45;cursor:default}button.active{background:#315c8b;border-color:#85bafa}#status{margin-left:auto;color:#b7c7da}.workspace{display:grid;grid-template-columns:190px minmax(0,1fr) 290px;min-height:520px;height:64vh}aside{padding:12px;overflow:auto;background:#1d2430}aside:first-child{border-right:1px solid #384458}aside:last-child{border-left:1px solid #384458}h3{font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:#aabbd0;margin:5px 0 12px}#palette button{display:block;width:100%;margin:5px 0;text-align:left}#viewport{overflow:auto;background-color:#151922;background-image:radial-gradient(#394457 1px,transparent 1px);background-size:20px 20px}#board{position:relative;width:1600px;height:1100px}#wires{position:absolute;inset:0;overflow:visible;pointer-events:none}.node{position:absolute;width:205px;height:82px;background:#233449;border:1px solid #6783a5;border-radius:9px;padding:9px;cursor:grab;touch-action:none;user-select:none;display:flex;flex-direction:column;justify-content:center;gap:3px;box-shadow:0 4px 10px #0004}.node.selected{outline:2px solid #a3d0ff}.node[data-kind=decision]{border-color:#e3ad66;background:#453925}.node[data-kind=start],.node[data-kind=stop]{border-color:#77c8a0;background:#254335}.node[data-kind=action]{border-color:#b9a0e3;background:#383047}.node b,.node small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.node small{color:#b5c8dd}label.field{display:block;margin:10px 0}label.field>input,label.field>select,label.field>textarea{display:block;width:100%;margin-top:4px}textarea{resize:vertical;font:13px/1.5 Consolas,monospace}#inspector textarea{min-height:100px}.pane{min-height:64vh}#json,#rust{width:100%;height:57vh;border:0;border-radius:0;padding:16px;display:block;background:#151922;resize:vertical}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:12px;background:#10141b;max-height:24vh;min-height:80px;overflow:auto}small,.hint{color:#aabbd0;line-height:1.45}#program-name{min-width:140px;max-width:260px}#variables{width:100%;height:140px} [hidden]{display:none!important}@media(max-width:900px){.workspace{grid-template-columns:130px minmax(0,1fr) 220px}aside{padding:7px}}@media(max-width:650px){.workspace{grid-template-columns:105px minmax(0,1fr);height:auto}#viewport{height:50vh}aside:last-child{grid-column:1/-1}#status{margin-left:0}}
+
+dialog{background:#222936;color:inherit;border:1px solid #49566b;border-radius:9px;width:min(660px,95vw);padding:18px;max-height:90vh;overflow:auto}dialog::backdrop{background:#0009}dialog h2{margin:0 0 10px}dialog label{display:block;margin:10px 0}dialog input[type=file]{max-width:100%}#advanced-tools{position:relative}#advanced-tools[open]{background:#293345;padding:5px;border-radius:5px}#advanced-tools a{display:inline-block;margin:4px}#advanced-tools summary{cursor:pointer}#install-rust{background:#315c8b;border-color:#85bafa}
 </style></head><body>
-<header><b>ESPeditor</b><a href="/native/">Advanced Rust / Python-like</a><a href="/micropython/">MicroPython / firmware recovery</a><span id="status">Loading workspace</span></header>
-<div class="toolbar"><input id="program-name" aria-label="Program name"><button id="new">New</button><button id="example">Counter example</button><button id="open">Open JSON</button><input type="file" id="file" accept=".json,application/json" hidden><button id="save">Save JSON</button><button id="validate">Validate</button><button id="generate">Generate Rust</button><button id="build">Build</button><button id="flash">Build &amp; flash</button><label>Port <select id="port" aria-label="Port"></select></label><button id="scan">Refresh ports</button><button id="toolchain">Check Rust setup</button></div>
+<header><b>ESPeditor</b><details id="advanced-tools"><summary>Advanced tools</summary><a href="/native/">Source code editor</a> <a href="/micropython/">MicroPython file editor</a></details><span id="status">Loading workspace</span></header>
+<div class="toolbar"><input id="program-name" aria-label="Program name"><button id="new">New</button><button id="example">Counter example</button><button id="open">Open JSON</button><input type="file" id="file" accept=".json,application/json" hidden><button id="save">Save JSON</button><button id="validate">Validate</button><button id="generate">Generate Rust</button><button id="build">Build</button><label>Port <select id="port" aria-label="Port"></select></label><button id="scan">Refresh ports</button><button id="toolchain">Check Rust setup</button><button id="install-rust">Install Rust setup</button></div>
+<div class="toolbar" id="firmware-toolbar"><b>Firmware</b><select id="firmware-choice" aria-label="Firmware to flash"><option value="flow">Current flow (native Rust)</option></select><button id="download-firmware">Download firmware</button><button id="flash">Flash selected firmware</button><small id="firmware-hint">Builds and flashes the current flow.</small></div>
 <div class="tabs"><button data-tab="graph" class="active">Flow editor</button><button data-tab="json">JSON</button><button data-tab="rust">Generated Rust</button><small>Drag nodes. Select a node to edit its properties and outgoing connections.</small></div>
 <div id="graph-pane" class="workspace">
 <aside><h3>Node palette</h3><div id="palette"></div><p class="hint">Loops use a connection back to a prior node. Decisions have True and False outputs.</p><h3>Variables</h3><textarea id="variables" aria-label="Variable declarations"></textarea><button id="apply-vars">Apply variables</button><p class="hint">Declare variables as JSON objects with name, type (i32, bool, string), and initial value.</p></aside>
@@ -14,10 +17,17 @@
 </div>
 <div id="json-pane" class="pane" hidden><div class="toolbar"><button id="apply-json">Apply JSON to graph</button><small>Changes become the source of truth when applied. Invalid JSON stays in this editor.</small></div><textarea id="json" spellcheck="false" aria-label="Flow JSON"></textarea></div>
 <div id="rust-pane" class="pane" hidden><div class="toolbar"><button id="copy-rust">Copy Rust</button><button id="save-rust">Save Rust</button><small>Generated from the flow; edit the JSON to change behavior.</small></div><textarea id="rust" readonly spellcheck="false" aria-label="Generated Rust"></textarea></div>
-<div class="toolbar"><b>Validation, build &amp; serial output</b><button id="serial">Read serial (2s)</button><button id="clear">Clear</button><small>First-time native build: run setup_rust.bat once.</small></div><pre id="output" aria-live="polite"></pre>
+<div class="toolbar"><b>Validation, build &amp; serial output</b><button id="serial">Read serial (2s)</button><button id="clear">Clear</button><small>Install Rust setup from the toolbar before the first native build.</small></div><pre id="output" aria-live="polite"></pre>
+<dialog id="firmware-dialog"><h2 id="firmware-title">Flash firmware</h2><p id="firmware-description"></p><a id="firmware-source" target="_blank" rel="noopener noreferrer">Official source</a><p>Target: <b id="firmware-port"></b>. Flashing replaces the installed program and may erase device data.</p>
+<div id="custom-fields" hidden><label>Firmware binary <input id="firmware-file" type="file" accept=".bin"></label><label>Flash address <input id="firmware-address" value="0x0"></label></div>
+<label id="model-field" hidden><input id="firmware-model" type="checkbox"> Confirm standard Waveshare 1.43 / 1.43-B (not 1.43C).</label>
+<label>Baud rate <select id="firmware-baud"><option>460800</option><option>115200</option><option>921600</option></select></label>
+<label><input type="checkbox" id="firmware-erase"> Erase entire flash first</label>
+<div class="toolbar"><button id="confirm-firmware">Flash now</button><button id="cancel-firmware">Cancel</button></div></dialog>
 <script>
 const $=id=>document.getElementById(id);
 const key='espeditor-flow-v1', clone=x=>JSON.parse(JSON.stringify(x));
+let firmwareItems=[],setupRunning=false;
 let flow, catalog, selected=null, tab='graph', busy=false, ready=false, jsonDirty=false, varsDirty=false, nodeDirty=false, generated=null;
 const titles={start:'Start',set_variable:'Set variable',print:'Print / log',delay_ms:'Delay (ms)',decision:'Decision',loop_forever:'Loop marker',action:'Custom Rust action',stop:'Stop'};
 const csrf=()=>document.cookie.split('; ').find(x=>x.startsWith('csrftoken='))?.split('=')[1];
@@ -28,8 +38,14 @@ async function request(url,body){const r=await fetch(url,body===undefined?{}:{me
 function controls(){
  for(const b of document.querySelectorAll('button'))b.disabled=busy;
  for(const e of document.querySelectorAll('input,select,textarea'))e.disabled=busy;
- $('build').disabled=busy||!ready;$('flash').disabled=busy||!ready||!$('port').value;
- $('status').textContent=busy?'Working…':ready?'Rust ready':'Rust setup required';
+ $('build').disabled=busy||setupRunning||!ready;
+ const choice=$('firmware-choice').value;
+ $('flash').disabled=busy||setupRunning||!$('port').value||(choice==='flow'&&!ready);
+ $('download-firmware').disabled=busy||setupRunning||choice==='flow'||choice==='custom';
+ $('install-rust').disabled=busy||setupRunning||ready;$('install-rust').textContent=setupRunning?'Installing Rust…':ready?'Rust installed':'Install Rust setup';
+ $('serial').disabled=busy||setupRunning||!$('port').value;
+ $('toolchain').disabled=busy||setupRunning;
+ $('status').textContent=setupRunning?'Installing Rust…':busy?'Working…':ready?'Rust ready':'Rust setup required';
 }
 async function task(fn){if(busy)return;busy=true;controls();try{await fn();}catch(e){log('Error: '+e.message);}finally{busy=false;controls();}}
 function checkShape(f){
@@ -118,11 +134,74 @@ $('json').oninput=()=>{jsonDirty=true;};$('variables').oninput=()=>{varsDirty=tr
 $('apply-json').onclick=()=>{try{if(varsDirty||nodeDirty)throw Error('Apply other edits first.');replace(JSON.parse($('json').value));log('JSON applied. Validate before building.');}catch(e){log(e.message);}};
 $('apply-vars').onclick=()=>{try{const v=JSON.parse($('variables').value);if(!Array.isArray(v)||v.length>128||v.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw Error('Expected up to 128 variable objects.');flow.variables=v;varsDirty=false;changed();log('Variables applied.');}catch(e){log(e.message);}};
 for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>showTab(b.dataset.tab);
-for(const a of ['validate','generate','build','flash'])$(a).onclick=()=>task(()=>execute(a));
+for(const a of ['validate','generate','build'])$(a).onclick=()=>task(()=>execute(a));
 $('scan').onclick=()=>task(scan);$('port').onchange=controls;$('toolchain').onclick=()=>task(check);
 $('serial').onclick=()=>task(async()=>log((await request('/api/device/',{action:'serial',port:$('port').value,baud:115200})).output));
 $('clear').onclick=()=>log('');$('copy-rust').onclick=()=>task(async()=>{if(!generated)throw Error('Generate Rust first.');await navigator.clipboard.writeText(generated);log('Rust copied.');});
 $('save-rust').onclick=()=>{if(generated)download('main.rs',generated,'text/plain');else log('Generate Rust first.');};
 window.addEventListener('beforeunload',e=>{if(pending()){e.preventDefault();e.returnValue='';}});
-task(async()=>{catalog=await request('/api/flow/catalog/');for(const kind of Object.keys(catalog.kinds))$('palette').append(button(titles[kind],()=>add(kind)));try{replace(JSON.parse(localStorage.getItem(key)||'null')||catalog.sample);}catch(e){replace(catalog.sample);log('Saved draft could not be restored: '+e.message);}await scan();await check();});
+function firmwareHint(){
+ const key=$('firmware-choice').value,item=firmwareItems.find(x=>x.id===key);
+ $('firmware-hint').textContent=key==='flow'?'Builds and flashes the current flow.':key==='custom'?'Flash a local ESP32-S3 binary.':item?item.description+(item.cached?' (Downloaded)':''):'';
+ controls();
+}
+async function loadFirmware(){
+ const d=await request('/api/firmware/'),select=$('firmware-choice'),old=select.value;
+ firmwareItems=d.firmwares;select.replaceChildren();
+ for(const item of [{id:'flow',name:'Current flow (native Rust)'},...firmwareItems,{id:'custom',name:'Custom local .bin'}]){
+  const o=element('option',item.name);o.value=item.id;select.append(o);
+ }
+ if([...select.options].some(o=>o.value===old))select.value=old;
+ firmwareHint();
+}
+async function firmwareRequest(action){
+ const key=$('firmware-choice').value,form=new FormData();
+ for(const [k,v] of Object.entries({action,firmware:key,port:$('port').value,confirm:action==='flash'?'yes':'',baud:$('firmware-baud').value,erase:$('firmware-erase').checked?'yes':'no',model:$('firmware-model').checked?'1.43':'',address:$('firmware-address').value}))form.append(k,v);
+ if(key==='custom'&&$('firmware-file').files[0])form.append('image',$('firmware-file').files[0]);
+ log(action==='download'?'Downloading firmware…':'Flashing firmware. Keep USB connected.');
+ const r=await fetch('/api/firmware/operation/',{method:'POST',headers:{'X-CSRFToken':csrf()},body:form}),d=await r.json();
+ if(!r.ok)throw Error(d.error||r.statusText);
+ log(d.output);await loadFirmware();if(action==='flash')await scan();
+}
+$('firmware-choice').onchange=firmwareHint;
+$('download-firmware').onclick=()=>task(()=>firmwareRequest('download'));
+$('flash').onclick=()=>{
+ if($('firmware-choice').value==='flow'){task(()=>execute('flash'));return;}
+ const key=$('firmware-choice').value,item=firmwareItems.find(x=>x.id===key);
+ $('firmware-title').textContent=item?.name||'Custom ESP32-S3 binary';
+ $('firmware-description').textContent=item?.description||'Select a compatible binary and its documented flash address.';
+ $('firmware-source').hidden=!item;if(item)$('firmware-source').href=item.source;
+ $('firmware-port').textContent=$('port').value;$('custom-fields').hidden=key!=='custom';
+ $('model-field').hidden=key!=='waveshare-factory';$('firmware-model').checked=false;
+ $('firmware-erase').checked=item?.erase??false;
+ $('firmware-dialog').showModal();
+};
+$('cancel-firmware').onclick=()=>$('firmware-dialog').close();
+$('confirm-firmware').onclick=()=>{
+ const key=$('firmware-choice').value;
+ if(key==='custom'&&!$('firmware-file').files[0]){log('Choose a .bin file first.');return;}
+ if(key==='waveshare-factory'&&!$('firmware-model').checked){log('Confirm your board model first.');return;}
+ $('firmware-dialog').close();task(()=>firmwareRequest('flash'));
+};
+async function pollSetup(){
+ try{
+  const d=await request('/api/native/setup/status/');
+  setupRunning=d.state==='running';
+  if(d.state!=='idle')log([d.output,d.message].filter(Boolean).join('\n'));
+  controls();
+  if(setupRunning){setTimeout(pollSetup,1000);return;}
+  if(d.state==='success'||d.state==='failed'){
+   const s=await request('/api/native/info/');ready=s.ready;controls();
+   if(d.state==='success'&&!ready)log(d.output+'\n'+s.output);
+  }
+ }catch(e){log('Setup status unavailable: '+e.message);if(setupRunning)setTimeout(pollSetup,2500);}
+}
+$('install-rust').onclick=async()=>{
+ if(busy||setupRunning||ready)return;
+ if(!confirm('Download and install the ESP32-S3 Rust toolchain on this PC?'))return;
+ setupRunning=true;controls();log('Starting Rust setup…');
+ try{await request('/api/native/setup/',{});await pollSetup();}
+ catch(e){setupRunning=false;controls();log('Error: '+e.message);}
+};
+task(async()=>{catalog=await request('/api/flow/catalog/');for(const kind of Object.keys(catalog.kinds))$('palette').append(button(titles[kind],()=>add(kind)));try{replace(JSON.parse(localStorage.getItem(key)||'null')||catalog.sample);}catch(e){replace(catalog.sample);log('Saved draft could not be restored: '+e.message);}await scan();await loadFirmware();const setup=await request('/api/native/setup/status/');if(setup.state==='running'){setupRunning=true;pollSetup();}else{await check();}});
 </script></body></html>
