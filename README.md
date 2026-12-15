@@ -185,3 +185,31 @@ For older installations that cannot update yet, download git_tools.py from
 the repository and run it with --root pointing to your ESPeditor folder and
 --bootstrap. It is a standalone Python script that installs Git and updates
 the application before you next launch start.bat.
+
+
+## Virtual pet prototype
+
+Use Virtual pet example in the flow workspace or import
+examples/virtual_pet.espflow.json. Select current flow and build/flash.
+The example includes native display, button and touchscreen support for
+the standard Waveshare ESP32-S3-Touch-AMOLED-1.43 / 1.43-B, not 1.43C.
+Pin assignments follow the Waveshare factory example. Default SH8601;
+select co5300 in program.pet.panel if your panel is the CO5300 revision.
+The CO5300 option uses the vendor's six-pixel column offset.
+Set rotation to 0, 90, 180 or 270 to adjust orientation.
+
+Edit program.pet in the JSON tab: segments (default 5), segment_ms (5000),
+blank_ms (5000), blink_ms (500), rim_px (8), gap_px (4). Segment angle is
+360 / segments. Radial thickness stays constant regardless of count.
+Each segment lasts segment_ms; an entire rotation lasts segments *
+segment_ms, plus the separate blank period. The event worsens mood once
+at completion. GPIO0 and FT3168 touch use separate debounced edges and
+share one comfort allowance per cycle; a press during the blank phase
+counts toward the following rotation. Text faces are drawn using a
+small fixed glyph font; no pet image assets are needed. Color is green
+for the rim and white for the face against black. The first version
+redraws only on visible state changes using 8-row QSPI DMA strips.
+
+The native Rust example is based on the current esp-hal 1.3.0 API and
+requires a compatible recent Xtensa Rust toolchain. Hardware testing
+is required to confirm display, timing and touch on the physical board.

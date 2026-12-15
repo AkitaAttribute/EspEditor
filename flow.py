@@ -7,6 +7,7 @@ from django.views.decorators.http import require_GET, require_POST
 from flow_compiler import compile_flow, SAMPLE, KINDS, DEFAULTS
 import native
 from flow_metadata import embed
+from pet_flow import SAMPLE as PET_SAMPLE
 
 
 @ensure_csrf_cookie
@@ -17,7 +18,7 @@ def index(request):
 
 @require_GET
 def catalog(request):
-    return JsonResponse({"sample": SAMPLE, "kinds": KINDS, "defaults": DEFAULTS})
+    return JsonResponse({"sample": SAMPLE, "kinds": KINDS, "defaults": DEFAULTS, "pet_sample": PET_SAMPLE})
 
 
 @require_POST

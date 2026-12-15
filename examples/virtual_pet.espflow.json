@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "program": {
+    "name": "Virtual pet — rim and mood test",
+    "target": "esp32s3",
+    "pet": {
+      "segments": 5,
+      "segment_ms": 5000,
+      "blank_ms": 5000,
+      "blink_ms": 500,
+      "rim_px": 8,
+      "gap_px": 4,
+      "rotation": 270,
+      "panel": "sh8601"
+    }
+  },
+  "variables": [],
+  "nodes": [
+    {
+      "id": "start",
+      "type": "start",
+      "label": "Initialize display, touch and button",
+      "position": {
+        "x": 60,
+        "y": 40
+      },
+      "data": {}
+    },
+    {
+      "id": "time",
+      "type": "pet_time",
+      "label": "Advance rim and mood using elapsed time",
+      "position": {
+        "x": 60,
+        "y": 165
+      },
+      "data": {}
+    },
+    {
+      "id": "input",
+      "type": "pet_input",
+      "label": "Comfort once per rotation",
+      "position": {
+        "x": 60,
+        "y": 290
+      },
+      "data": {}
+    },
+    {
+      "id": "render",
+      "type": "pet_render",
+      "label": "Draw rim and centered face",
+      "position": {
+        "x": 60,
+        "y": 415
+      },
+      "data": {}
+    },
+    {
+      "id": "wait",
+      "type": "delay_ms",
+      "label": "Poll every 20 ms",
+      "position": {
+        "x": 330,
+        "y": 415
+      },
+      "data": {
+        "duration": 20
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "time",
+      "port": "next"
+    },
+    {
+      "from": "time",
+      "to": "input",
+      "port": "next"
+    },
+    {
+      "from": "input",
+      "to": "render",
+      "port": "next"
+    },
+    {
+      "from": "render",
+      "to": "wait",
+      "port": "next"
+    },
+    {
+      "from": "wait",
+      "to": "time",
+      "port": "next"
+    }
+  ]
+}

@@ -9,7 +9,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
-      - run: python manage.py test tests test_firmware test_native test_flow test_setup test_update test_device_read
+      - run: python manage.py test tests test_firmware test_native test_flow test_setup test_update test_device_read test_pet
 
   native-build:
     runs-on: ubuntu-latest
@@ -30,3 +30,14 @@ jobs:
       - run: python -c "from flow_compiler import compile_flow, SAMPLE; from flow_metadata import embed; from pathlib import Path; Path('native_project/src/main.rs').write_text(embed(compile_flow(SAMPLE), SAMPLE))"
       - run: cargo +esp build --release
         working-directory: native_project
+
+      - if: always()
+        run: python -c "from flow_compiler import compile_flow; from pet_flow import SAMPLE; from flow_metadata import embed; from pathlib import Path; Path('native_project/src/main.rs').write_text(embed(compile_flow(SAMPLE),SAMPLE))"
+      - if: always()
+        run: cargo +esp build --release
+        working-directory: native_project
+  pet-logic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustc --edition=2024 --test pet_logic.rs -o /tmp/pet-tests && /tmp/pet-tests

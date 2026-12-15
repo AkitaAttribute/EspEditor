@@ -3,18 +3,19 @@ import ast
 import re
 from collections import defaultdict
 from native_compiler import HEADER, Compiler, CompileError, rust_string
+from pet_flow import PET_KINDS, profile, rust_parts
 
 KINDS = {
     "start": ["next"], "set_variable": ["next"], "print": ["next"],
     "delay_ms": ["next"], "decision": ["true", "false"], "loop_forever": ["next"],
-    "action": ["next"], "stop": [],
+    "action": ["next"], "stop": [], **PET_KINDS,
 }
 DEFAULTS = {
     "start": {}, "set_variable": {"name": "counter", "value": "counter + 1"},
     "print": {"expression": "counter"}, "delay_ms": {"duration": "1000"},
     "decision": {"condition": "counter > 10"}, "loop_forever": {},
     "action": {"description": "Describe the intended operation", "code": ""},
-    "stop": {},
+    "stop": {}, **{k: {} for k in PET_KINDS},
 }
 SAMPLE = {
     "version": 1, "program": {"name": "Counter demo", "target": "esp32s3"},
@@ -123,7 +124,11 @@ def compile_flow(flow):
     if visited != set(by_id):
         error("Unreachable nodes: " + ", ".join(sorted(set(by_id)-visited)))
     compiler = Compiler()
+    pet = profile(program, nodes)
     lines = [HEADER.rstrip()]
+    if pet:
+        modules, init = rust_parts(pet)
+        lines = [HEADER.replace('#[esp_hal::main]', modules + '\n#[esp_hal::main]', 1).rstrip(), init]
     for variable in variables:
         name = identifier(variable.get("name"))
         typ = variable.get("type")
@@ -166,6 +171,9 @@ def compile_flow(flow):
                 if not isinstance(code,str) or not code.strip() or len(code)>24000:
                     error("Action needs real Rust statements. A description alone cannot be built.")
                 lines.extend("                " + line for line in code.splitlines())
+            elif kind in PET_KINDS:
+                method = {"pet_time": "tick", "pet_input": "input", "pet_render": "render"}[kind]
+                lines.append(f"                pet.{method}();")
             elif kind == "stop":
                 lines.append("                loop { delay.delay_millis(1000); }")
             if "next" in links:
