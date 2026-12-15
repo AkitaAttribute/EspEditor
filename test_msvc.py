@@ -23,6 +23,7 @@ class MsvcTests(SimpleTestCase):
             for name in ("kernel32.lib", "libcmt.lib", "ucrt.lib"):
                 (lib / name).touch()
             self.assertTrue(msvc_tools.ready(env))
+            self.assertTrue(msvc_tools.ready({k.upper(): v for k, v in env.items()}))
 
     @patch("native.msvc_tools.host_environment", side_effect=msvc_tools.MsvcError("missing SDK"))
     @patch("native.command", return_value="installed")

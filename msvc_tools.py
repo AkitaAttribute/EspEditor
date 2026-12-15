@@ -45,7 +45,8 @@ def installations(environment, require_cpp=True, buildtools_only=False):
 def ready(environment):
     # Merely finding link.exe is insufficient (Git also ships a link utility).
     # Ensure the actual MSVC tools and the Windows SDK libraries are present.
-    vc = environment.get("VCToolsInstallDir")
+    environment = {key.upper(): value for key, value in environment.items()}
+    vc = environment.get("VCTOOLSINSTALLDIR")
     if not vc:
         return False
     binpath = Path(vc) / "bin" / "Hostx64" / "x64"
