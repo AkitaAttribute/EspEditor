@@ -35,7 +35,7 @@ def worker():
         existing = native.status()
         if existing["ready"]:
             with STATE_LOCK:
-                STATE.update(state="success", message="Existing Rust installation reused.\n" + existing["output"])
+                STATE.update(state="success", message="Existing Rust and host build tools reused.\n" + existing["output"])
             return
         LOG.parent.mkdir(parents=True, exist_ok=True)
         with LOG.open("wb") as output:
@@ -70,7 +70,7 @@ def start(request):
         LOG.parent.mkdir(parents=True, exist_ok=True)
         LOG.write_text("", encoding="utf-8")
         with STATE_LOCK:
-            STATE.update(state="running", message="Installing the ESP32-S3 Rust toolchain.")
+            STATE.update(state="running", message="Checking/installing the ESP32-S3 Rust toolchain and Windows C++ build prerequisites.")
         threading.Thread(target=worker, daemon=True).start()
     except Exception as exc:
         with STATE_LOCK:

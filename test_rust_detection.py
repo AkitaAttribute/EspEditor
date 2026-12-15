@@ -22,15 +22,17 @@ class RustDetectionTests(SimpleTestCase):
                 self.assertEqual(run.call_args.args[0][0], str(Path(exe).resolve()))
                 self.assertEqual(run.call_args.kwargs["env"], environment)
 
+    @patch("native.msvc_tools.host_environment", return_value={})
     @patch("native.command", return_value="installed")
-    def test_existing_setup(self, command):
+    def test_existing_setup(self, command, host):
         result = native.status()
         self.assertTrue(result["ready"])
         self.assertEqual(result["missing"], [])
         self.assertEqual(command.call_count, 4)
 
+    @patch("native.msvc_tools.host_environment", return_value={})
     @patch("native.command")
-    def test_missing_flasher_is_not_missing_rust(self, command):
+    def test_missing_flasher_is_not_missing_rust(self, command, host):
         def check(args, **kwargs):
             if args[0] == "espflash":
                 raise espeditor.DeviceError("not found")

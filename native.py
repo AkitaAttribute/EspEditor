@@ -12,6 +12,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from native_compiler import SAMPLE, translate
 import operation_progress as progress
+import msvc_tools
 
 ROOT = Path(__file__).resolve().parent
 PROJECT = ROOT / ".native" / "project"
@@ -77,6 +78,13 @@ def command(args, cwd=None, timeout=900):
     from espeditor import DeviceError
     try:
         environment = env()
+        if args[0] == "rustup" and "cargo" in args and "build" in args:
+            try:
+                environment = msvc_tools.host_environment(environment)
+            except msvc_tools.MsvcError as exc:
+                raise DeviceError(str(exc)) from exc
+            if os.name == "nt":
+                progress.report("Microsoft C++ host linker and Windows SDK detected.")
         executable = resolve_tool(args[0], environment)
         if progress.active():
             kind = "cargo" if "cargo" in args else "flash" if args[0] == "espflash" else ""
@@ -110,6 +118,15 @@ def status():
             components[label] = True
             output.append(label + ": " + value)
         except (DeviceError, OSError) as exc:
+            components[label] = False
+            output.append(label + ": " + str(exc))
+    if os.name == "nt":
+        label = "Microsoft C++ Build Tools / Windows SDK"
+        try:
+            msvc_tools.host_environment(env())
+            components[label] = True
+            output.append(label + ": ready")
+        except (msvc_tools.MsvcError, OSError, subprocess.TimeoutExpired) as exc:
             components[label] = False
             output.append(label + ": " + str(exc))
     missing = [label for label, ok in components.items() if not ok]

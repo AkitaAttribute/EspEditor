@@ -293,7 +293,7 @@ async function pollSetup(){
 }
 $('install-rust').onclick=async()=>{
  if(busy||setupRunning||ready)return;
- if(!confirm('Download and install the ESP32-S3 Rust toolchain on this PC?'))return;
+ if(!confirm('Install missing ESP32-S3 Rust and Microsoft C++ build tools on this PC? The C++ installer may require administrator approval and several GB of downloads.'))return;
  setupRunning=true;controls();log('Starting Rust setup…');
  try{await request('/api/native/setup/',{});await pollSetup();}
  catch(e){setupRunning=false;controls();log('Error: '+e.message);}
