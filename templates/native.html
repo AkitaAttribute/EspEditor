@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ESPeditor Native</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui;background:#16191e;color:#e5e9ef}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column}
+header,.bar{background:#232831;padding:.8rem;display:flex;gap:.55rem;align-items:center;flex-wrap:wrap;border-bottom:1px solid #39404b}a{color:#a4c8ff}button,select{font:inherit;background:#303744;color:inherit;border:1px solid #4b5565;border-radius:5px;padding:.45rem .65rem;cursor:pointer}button:disabled{opacity:.5;cursor:default}main{display:grid;grid-template-columns:1fr 1fr;flex:1;min-height:360px}section{display:flex;flex-direction:column;min-width:0;border-right:1px solid #39404b}textarea{flex:1;min-height:310px;background:#16191e;color:#f0f3f7;border:0;padding:1rem;font:15px/1.5 Consolas,monospace;tab-size:4;resize:vertical}pre{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;background:#101216;padding:1rem;margin:0;min-height:110px;max-height:35vh}details{padding:.6rem 1rem;background:#1c2027}#state{margin-left:auto}small{color:#aab4c1}@media(max-width:800px){main{grid-template-columns:1fr}textarea{min-height:250px}}
+</style></head><body>
+<header><b>ESPeditor Native</b><a href="/">MicroPython / firmware recovery</a><span id="state">Checking toolchain</span></header>
+<div class="bar"><label>Port <select id="port"></select></label><button id="ports">Refresh ports</button><button id="check">Check toolchain</button><button id="translate">Generate Rust</button><button id="build">Build</button><button id="flash">Build &amp; flash</button><button id="serial">Read serial (2s)</button></div>
+<details open><summary>Getting started</summary>
+<p>First-time native setup: double-click <code>setup_rust.bat</code> in the repository, then check the toolchain. No MicroPython firmware is required. Write friendly code on the left, generate Rust, or build and flash directly. To edit the generated Rust manually, enable Advanced Rust mode.</p>
+<small>Supported: signed 32-bit wrapping integers, booleans, strings, assignments, arithmetic (+ - *), bitwise operations, comparisons, if/else, while, for range, print and sleep_ms. New variables inside blocks are local. No Python imports, functions, lists, or display drivers in this first version. Native Rust mode supports full Rust within the supplied bare-metal Cargo project.</small></details>
+<main><section><div class="bar"><b>Friendly code</b><button id="example">Load example</button><button id="save">Save source</button></div><textarea id="source" spellcheck="false" aria-label="Python-like source"></textarea></section>
+<section><div class="bar"><b>Generated Rust</b><label><input id="advanced" type="checkbox"> Advanced Rust mode</label><button id="copy">Copy Rust</button></div><textarea id="rust" spellcheck="false" readonly aria-label="Generated Rust"></textarea></section></main>
+<div class="bar"><b>Build and serial output</b><button id="clear">Clear</button></div><pre id="output" aria-live="polite"></pre>
+<script>
+const $=id=>document.getElementById(id);
+const csrf=()=>document.cookie.split('; ').find(x=>x.startsWith('csrftoken='))?.split('=')[1];
+let sample='',busy=false,ready=false,generatedFor=null;
+function log(s){$('output').textContent=String(s||'(no output)');$('output').scrollTop=$('output').scrollHeight;}
+function controls(){
+  for(const b of document.querySelectorAll('button'))b.disabled=busy;
+  for(const id of ['port','advanced'])$(id).disabled=busy;
+  $('translate').disabled=busy||$('advanced').checked;
+  $('build').disabled=busy||!ready;$('flash').disabled=busy||!ready||!$('port').value;
+  $('source').readOnly=busy||$('advanced').checked;$('rust').readOnly=busy||!$('advanced').checked;
+  $('state').textContent=busy?'Working…':ready?'Rust toolchain ready':'Rust setup required';
+}
+async function task(fn){if(busy)return;busy=true;controls();try{await fn();}catch(e){log('Error: '+e.message);}finally{busy=false;controls();}}
+async function request(url,body){const r=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||r.statusText);return d;}
+async function ports(){const d=await request('/api/ports/'),old=$('port').value;$('port').replaceChildren();for(const p of d.ports){const o=document.createElement('option');o.value=p.device;o.textContent=p.device+' — '+p.description;$('port').append(o);}if(d.ports.some(p=>p.device===old))$('port').value=old;else if(d.ports.some(p=>p.device==='COM5'))$('port').value='COM5';}
+async function check(){const d=await request('/api/native/info/');sample=d.sample;ready=d.ready;log(d.output);if(!$('source').value)$('source').value=localStorage.getItem('espeditor-native-source')??sample;}
+async function run(action){
+  const advanced=$('advanced').checked, text=$(advanced?'rust':'source').value;
+  if(action==='flash'&&!confirm('Replace the current device firmware on '+$('port').value+'? Back up device files first.'))return;
+  log(action==='translate'?'Translating…':'Compiling native firmware…');
+  const d=await request('/api/native/operation/',{action,mode:advanced?'rust':'friendly',text,port:$('port').value,confirm:action==='flash'});
+  $('rust').value=d.rust;if(!advanced)generatedFor=$('source').value;
+  log(d.output||'Rust generated successfully.');
+  if(action==='flash')await ports();
+}
+$('ports').onclick=()=>task(ports);$('port').onchange=controls;$('check').onclick=()=>task(check);
+for(const id of ['translate','build','flash'])$(id).onclick=()=>task(()=>run(id));
+$('advanced').onchange=()=>{if($('advanced').checked&&generatedFor!==$('source').value){$('advanced').checked=false;log('Generate Rust from the current friendly source first.');}controls();};
+$('example').onclick=()=>{if(confirm('Replace friendly source with the example?')){$('advanced').checked=false;$('source').value=sample;controls();}};
+$('save').onclick=()=>{localStorage.setItem('espeditor-native-source',$('source').value);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([$('source').value],{type:'text/plain'}));a.download='program.py';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);log('Saved friendly source locally.');};
+$('copy').onclick=()=>task(async()=>{await navigator.clipboard.writeText($('rust').value);log('Rust copied.');});
+$('serial').onclick=()=>task(async()=>{const d=await request('/api/device/',{action:'serial',port:$('port').value,baud:115200});log(d.output);});
+$('clear').onclick=()=>log('');
+$('source').oninput=()=>{localStorage.setItem('espeditor-native-source',$('source').value);};
+for(const id of ['source','rust'])$(id).onkeydown=e=>{if(e.key==='Tab'&&!e.target.readOnly){e.preventDefault();e.target.setRangeText('    ',e.target.selectionStart,e.target.selectionEnd,'end');e.target.dispatchEvent(new Event('input'));}};
+task(async()=>{await ports();await check();await run('translate');});
+</script></body></html>

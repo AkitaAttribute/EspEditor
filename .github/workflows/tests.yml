@@ -9,4 +9,20 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
-      - run: python manage.py test tests test_firmware
+      - run: python manage.py test tests test_firmware test_native
+
+  native-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: esp-rs/xtensa-toolchain@v1.6
+        with:
+          buildtargets: esp32s3
+      - run: |
+          mkdir -p native_project/src
+          python -c "from native_compiler import translate, SAMPLE; from pathlib import Path; Path('native_project/src/main.rs').write_text(translate(SAMPLE))"
+      - run: cargo +esp build --release
+        working-directory: native_project

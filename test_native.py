@@ -1,0 +1,45 @@
+from types import SimpleNamespace
+from unittest.mock import patch
+from django.test import SimpleTestCase
+from native_compiler import SAMPLE, translate, CompileError
+
+
+class NativeCompilerTests(SimpleTestCase):
+    def test_sample(self):
+        code = translate(SAMPLE)
+        self.assertIn("let mut v_counter: i32 = 0i32;", code)
+        self.assertIn("while true", code)
+        self.assertIn("wrapping_add", code)
+        self.assertIn("delay.delay_millis", code)
+        self.assertIn("#![no_std]", code)
+
+    def test_scope_and_types(self):
+        code = translate("x = 1\nfor i in range(3):\n    x += i\nif x > 0:\n    print(x)\n")
+        self.assertIn("for mut v_i in (0i32)..(3i32)", code)
+        for source in ("import os", "x = 1\nx = True", "if 1:\n    pass",
+                       "if True:\n    x = 1\nprint(x)", "x = [1]",
+                       "for x in range(2):\n    pass\nprint(x)"):
+            with self.assertRaises(CompileError):
+                translate(source)
+
+    def test_string_escaping(self):
+        self.assertIn(r'\u{e9}', translate('print("é")'))
+        self.assertIn('println!("{}",', translate('print("{hello}")'))
+
+    def test_translate_endpoint(self):
+        result = self.client.post("/api/native/operation/",
+                                  {"action":"translate","text":SAMPLE}, content_type="application/json")
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("fn main()", result.json()["rust"])
+
+    @patch("native.build")
+    @patch("espeditor.list_ports.comports", return_value=[SimpleNamespace(device="COM5")])
+    def test_confirmation(self, ports, build):
+        response = self.client.post("/api/native/operation/",
+                                    {"action":"flash","port":"COM5","text":SAMPLE},
+                                    content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        build.assert_not_called()
+
+    def test_native_page(self):
+        self.assertContains(self.client.get("/native/"), "Build &amp; flash")

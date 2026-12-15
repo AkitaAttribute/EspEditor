@@ -55,3 +55,28 @@ it intentionally permits execution of code on the attached board.
 
 Tests mock serial communication and cover API routing, validation, CSRF and basic
 file operations. Physical device testing requires your ESP32.
+
+
+## Native Rust editor
+
+Open Native Rust editor from the main page. On Windows x64, run setup_rust.bat
+once to install the official ESP32-S3 Rust compiler and espflash. Click Check
+toolchain afterward. Generate Rust needs no toolchain or device. Build compiles
+the source for ESP32-S3; Build & flash rebuilds and flashes the ELF to the
+selected port. The compiler and dependencies are cached in .native and Cargo.
+
+The friendly language is a deliberately restricted Python syntax frontend,
+not full Python. Integers are signed 32-bit and wrap; shifts mask their count;
+conditions require bool; block locals do not escape the block; range supports
+one or two arguments; print and sleep_ms are builtins. Unsupported syntax is
+rejected with line numbers. Advanced Rust mode lets you edit the generated
+bare-metal source. No emulator, AMOLED/touch driver, PSRAM allocator, or
+arbitrary Cargo dependency editor is included yet. Native flashing replaces
+the running firmware. The original MicroPython and firmware recovery features
+remain separate.
+
+Rust builds use a pinned esp-hal template, no Python interpreter. The first
+build fetches crates and can take longer. Compiler output is returned when
+the command finishes. Run the native compiler unit tests with
+python manage.py test test_native. A successful host unit test does not verify
+hardware behavior.

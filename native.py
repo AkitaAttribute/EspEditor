@@ -1,0 +1,111 @@
+"""Native workspace. Compile on host, flash ELF via espflash."""
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+from django.http import JsonResponse
+from django.shortcuts import render
+from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.http import require_GET, require_POST
+
+from native_compiler import SAMPLE, translate
+
+ROOT = Path(__file__).resolve().parent
+PROJECT = ROOT / ".native" / "project"
+TARGET = "xtensa-esp32s3-none-elf"
+
+
+def env():
+    result = os.environ.copy()
+    cargo_home = Path(result.get("CARGO_HOME", str(Path.home() / ".cargo")))
+    result["PATH"] = os.pathsep.join([str(ROOT / ".native" / "tools"),
+                                      str(cargo_home / "bin"), result.get("PATH", "")])
+    return result
+
+
+def command(args, cwd=None, timeout=900):
+    from espeditor import DeviceError
+    try:
+        result = subprocess.run(args, cwd=cwd, env=env(), capture_output=True,
+                                encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise DeviceError("Native command timed out: " + args[0]) from exc
+    except FileNotFoundError as exc:
+        raise DeviceError("Tool not installed: " + args[0] + ". Run setup_rust.bat first.") from exc
+    output = (result.stdout + "\n" + result.stderr).strip()
+    if result.returncode:
+        raise DeviceError(output[-24000:] or "Native command failed.")
+    return output[-24000:]
+
+
+def status():
+    from espeditor import DeviceError
+    try:
+        rust = command(["rustup", "run", "esp", "rustc", "--version"], timeout=15)
+        flash = command(["espflash", "--version"], timeout=15)
+        return {"ready": True, "output": rust + "\n" + flash}
+    except DeviceError as exc:
+        return {"ready": False, "output": str(exc)}
+
+
+def build(source):
+    PROJECT.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(ROOT / "native_project", PROJECT, dirs_exist_ok=True)
+    (PROJECT / "src").mkdir(exist_ok=True)
+    (PROJECT / "src" / "main.rs").write_text(source, encoding="utf-8")
+    output = command(["rustup", "run", "esp", "cargo", "build", "--release",
+                      "--target", TARGET], cwd=PROJECT)
+    artifact = PROJECT / "target" / TARGET / "release" / "espeditor-native"
+    if not artifact.is_file():
+        raise OSError("Cargo completed without producing the expected firmware ELF.")
+    return artifact, output
+
+
+@ensure_csrf_cookie
+@require_GET
+def index(request):
+    return render(request, "native.html")
+
+
+@require_GET
+def information(request):
+    return JsonResponse({"sample": SAMPLE, **status()})
+
+
+@require_POST
+def operation(request):
+    from espeditor import LOCK, DeviceError, device_port, text_value
+    try:
+        data = json.loads(request.body)
+        if not isinstance(data, dict):
+            raise ValueError("Expected JSON object.")
+        action = data.get("action")
+        if action not in ("translate", "build", "flash"):
+            raise ValueError("Unknown native action.")
+        mode = data.get("mode", "friendly")
+        if mode not in ("friendly", "rust"):
+            raise ValueError("Unknown source mode.")
+        source = text_value(data.get("text"))
+        rust = translate(source) if mode == "friendly" else source
+        if action == "translate":
+            return JsonResponse({"rust": rust})
+        if not LOCK.acquire(blocking=False):
+            return JsonResponse({"error": "Device or builder is busy."}, status=409)
+        try:
+            if action == "flash":
+                port = device_port(data.get("port"))
+                if data.get("confirm") is not True:
+                    raise ValueError("Confirm firmware replacement.")
+            artifact, output = build(rust)
+            if action == "flash":
+                output += "\n" + command(["espflash", "flash", "--chip", "esp32s3",
+                                          "--port", port, str(artifact)], cwd=PROJECT, timeout=240)
+            return JsonResponse({"rust": rust, "output": output})
+        finally:
+            LOCK.release()
+    except (ValueError, RecursionError) as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except (DeviceError, OSError) as exc:
+        return JsonResponse({"error": str(exc)}, status=502)
