@@ -67,9 +67,21 @@ class PetTests(SimpleTestCase):
         self.assertIn("read_register(spi,0xda)",rust)
         self.assertIn("Some(0x86)",rust)
         self.assertIn("Some(0xff)",rust)
-        self.assertIn("Startup display test: solid white",rust)
+        self.assertIn("Startup display test: red, green, blue, white, black",rust)
         self.assertIn("if self.co5300 {6}else{0}",rust)
         self.assertIn("co5300: true}, false);",rust)
         override=deepcopy(SAMPLE)
         next(n for n in override["nodes"] if n["type"]=="pet_config")["data"]["panel"]="force_sh8601"
         self.assertIn("co5300: false}, true);",compile_flow(override))
+
+
+    def test_startup_rgb_cycle_before_game(self):
+        rust=compile_flow(SAMPLE)
+        for color in ('("RED",0xf800u16)', '("GREEN",0x07e0)', '("BLUE",0x001f)', '("WHITE",0xffff)', '("BLACK",0x0000)'):
+            self.assertIn(color,rust)
+        start=rust.index('for (name,color) in')
+        end=rust.index('Startup color cycle completed',start)
+        block=rust[start:end]
+        self.assertIn('strip(&mut spi,y,rows',block)
+        self.assertIn('delay.delay_millis(1000);',block)
+        self.assertLess(end,rust.index('let mut game=Game::new'))

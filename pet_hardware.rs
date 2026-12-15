@@ -124,14 +124,22 @@ impl Hardware {
         println!("[pet] Panel status: power mode 0x0A={:02x?}, pixel format 0x0C={:02x?}",read_register(&mut spi,0x0a),read_register(&mut spi,0x0c));
         // Use a conservative pixel clock, with the original QSPI wire format.
         spi.apply_config(&SpiConfig::default().with_frequency(Rate::from_mhz(20)).with_mode(Mode::_0)).unwrap();
-        println!("[pet] Startup display test: solid white for 750 ms");
-        let white=[0xffu8;BYTES];
-        for y in (0..W).step_by(ROWS) {
-            let rows=ROWS.min(W-y);
-            strip(&mut spi,y,rows,if co5300 {6}else{0},&white[..rows*W*2]);
+        println!("[pet] Startup display test: red, green, blue, white, black; 1000 ms each");
+        let mut solid=[0u8;BYTES];
+        for (name,color) in [("RED",0xf800u16),("GREEN",0x07e0),("BLUE",0x001f),("WHITE",0xffff),("BLACK",0x0000)] {
+            let bytes=color.to_be_bytes();
+            for pixel in solid.chunks_exact_mut(2) {
+                pixel.copy_from_slice(&bytes);
+            }
+            println!("[pet] Sending full-screen {} (RGB565 0x{:04x})",name,color);
+            for y in (0..W).step_by(ROWS) {
+                let rows=ROWS.min(W-y);
+                strip(&mut spi,y,rows,if co5300 {6}else{0},&solid[..rows*W*2]);
+            }
+            println!("[pet] {} transfer complete; holding for 1000 ms",name);
+            delay.delay_millis(1000);
         }
-        delay.delay_millis(750);
-        println!("[pet] Startup display test transfer completed");
+        println!("[pet] Startup color cycle completed; starting virtual pet");
         let mut touch=I2c::new(p.I2C0,I2cConfig::default().with_frequency(Rate::from_khz(400))).unwrap()
             .with_sda(p.GPIO47).with_scl(p.GPIO48);
         match touch.write(0x38u8,&[0,0]) {
