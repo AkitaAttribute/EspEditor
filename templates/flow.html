@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ESPeditor — Flow workspace</title>
 <style>
-:root{color-scheme:dark;font:14px system-ui,sans-serif;background:#151922;color:#e3e9f2}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column}header,.toolbar,.tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:#222936;border-bottom:1px solid #384458}header b{font-size:19px;margin-right:12px}a{color:#a8caff}button,input,select,textarea{font:inherit;color:inherit;background:#293345;border:1px solid #49566b;border-radius:5px;padding:7px}button{cursor:pointer}button:hover{background:#374965}button:disabled{opacity:.45;cursor:default}button.active{background:#315c8b;border-color:#85bafa}#status{margin-left:auto;color:#b7c7da}.workspace{display:grid;grid-template-columns:190px minmax(0,1fr) 290px;min-height:520px;height:64vh}aside{padding:12px;overflow:auto;background:#1d2430}aside:first-child{border-right:1px solid #384458}aside:last-child{border-left:1px solid #384458}h3{font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:#aabbd0;margin:5px 0 12px}#palette button{display:block;width:100%;margin:5px 0;text-align:left}#viewport{overflow:auto;background-color:#151922;background-image:radial-gradient(#394457 1px,transparent 1px);background-size:20px 20px}#board{position:relative;width:1600px;height:1100px}#wires{position:absolute;inset:0;overflow:visible;pointer-events:none}.node{position:absolute;width:205px;height:82px;background:#233449;border:1px solid #6783a5;border-radius:9px;padding:9px;cursor:grab;touch-action:none;user-select:none;display:flex;flex-direction:column;justify-content:center;gap:3px;box-shadow:0 4px 10px #0004}.node.selected{outline:2px solid #a3d0ff}.node[data-kind=decision]{border-color:#e3ad66;background:#453925}.node[data-kind=start],.node[data-kind=stop]{border-color:#77c8a0;background:#254335}.node[data-kind=action]{border-color:#b9a0e3;background:#383047}.node b,.node small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.node small{color:#b5c8dd}label.field{display:block;margin:10px 0}label.field>input,label.field>select,label.field>textarea{display:block;width:100%;margin-top:4px}textarea{resize:vertical;font:13px/1.5 Consolas,monospace}#inspector textarea{min-height:100px}.pane{min-height:64vh}#json,#rust{width:100%;height:57vh;border:0;border-radius:0;padding:16px;display:block;background:#151922;resize:vertical}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:12px;background:#10141b;max-height:24vh;min-height:80px;overflow:auto}small,.hint{color:#aabbd0;line-height:1.45}#program-name{min-width:140px;max-width:260px}#variables{width:100%;height:140px} [hidden]{display:none!important}@media(max-width:900px){.workspace{grid-template-columns:130px minmax(0,1fr) 220px}aside{padding:7px}}@media(max-width:650px){.workspace{grid-template-columns:105px minmax(0,1fr);height:auto}#viewport{height:50vh}aside:last-child{grid-column:1/-1}#status{margin-left:0}}
+:root{color-scheme:dark;font:14px system-ui,sans-serif;background:#151922;color:#e3e9f2}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column}header,.toolbar,.tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:#222936;border-bottom:1px solid #384458}header b{font-size:19px;margin-right:12px}a{color:#a8caff}button,input,select,textarea{font:inherit;color:inherit;background:#293345;border:1px solid #49566b;border-radius:5px;padding:7px}button{cursor:pointer}button:hover{background:#374965}button:disabled{opacity:.45;cursor:default}button.active{background:#315c8b;border-color:#85bafa}#status{margin-left:auto;color:#b7c7da}.workspace{display:grid;grid-template-columns:190px minmax(0,1fr) 290px;min-height:520px;height:64vh}aside{padding:12px;overflow:auto;background:#1d2430}aside:first-child{border-right:1px solid #384458}aside:last-child{border-left:1px solid #384458}h3{font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:#aabbd0;margin:5px 0 12px}#palette button{display:block;width:100%;margin:5px 0;text-align:left}#viewport{overflow:auto;background-color:#151922;background-image:radial-gradient(#394457 1px,transparent 1px);background-size:20px 20px}#board{position:relative;width:1600px;height:1100px}#wires{position:absolute;inset:0;overflow:visible;pointer-events:none}.node{position:absolute;width:205px;height:82px;background:#233449;border:1px solid #6783a5;border-radius:9px;padding:9px;cursor:grab;touch-action:none;user-select:none;display:flex;flex-direction:column;justify-content:center;gap:3px;box-shadow:0 4px 10px #0004}.node.selected{outline:2px solid #a3d0ff}.node[data-kind=decision]{border-color:#e3ad66;background:#453925}.node[data-kind=start],.node[data-kind=stop]{border-color:#77c8a0;background:#254335}.node[data-kind=pet_config]{border-color:#e2c578;background:#413a28}.node[data-kind=action]{border-color:#b9a0e3;background:#383047}.node b,.node small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.node small{color:#b5c8dd}label.field{display:block;margin:10px 0}label.field>input,label.field>select,label.field>textarea{display:block;width:100%;margin-top:4px}textarea{resize:vertical;font:13px/1.5 Consolas,monospace}#inspector textarea{min-height:100px}.pane{min-height:64vh}#json,#rust{width:100%;height:57vh;border:0;border-radius:0;padding:16px;display:block;background:#151922;resize:vertical}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:12px;background:#10141b;max-height:24vh;min-height:80px;overflow:auto}small,.hint{color:#aabbd0;line-height:1.45}#program-name{min-width:140px;max-width:260px}#variables{width:100%;height:140px} [hidden]{display:none!important}@media(max-width:900px){.workspace{grid-template-columns:130px minmax(0,1fr) 220px}aside{padding:7px}}@media(max-width:650px){.workspace{grid-template-columns:105px minmax(0,1fr);height:auto}#viewport{height:50vh}aside:last-child{grid-column:1/-1}#status{margin-left:0}}
 
 dialog{background:#222936;color:inherit;border:1px solid #49566b;border-radius:9px;width:min(660px,95vw);padding:18px;max-height:90vh;overflow:auto}dialog::backdrop{background:#0009}dialog h2{margin:0 0 10px}dialog label{display:block;margin:10px 0}dialog input[type=file]{max-width:100%}#advanced-tools{position:relative}#advanced-tools[open]{background:#293345;padding:5px;border-radius:5px}#advanced-tools a{display:inline-block;margin:4px}#advanced-tools summary{cursor:pointer}#install-rust{background:#315c8b;border-color:#85bafa}
 </style></head><body>
@@ -34,7 +34,7 @@ const $=id=>document.getElementById(id);
 const key='espeditor-flow-v1', clone=x=>JSON.parse(JSON.stringify(x));
 let firmwareItems=[],setupRunning=false,updateRestarting=false,missingRust=[];
 let flow, catalog, selected=null, tab='graph', busy=false, ready=false, jsonDirty=false, varsDirty=false, nodeDirty=false, generated=null;
-const titles={start:'Start',set_variable:'Set variable',print:'Print / log',delay_ms:'Delay (ms)',decision:'Decision',loop_forever:'Loop marker',action:'Custom Rust action',stop:'Stop',pet_time:'Advance pet time',pet_input:'Read comfort input',pet_render:'Render pet'};
+const titles={start:'Start',set_variable:'Set variable',print:'Print / log',delay_ms:'Delay (ms)',decision:'Decision',loop_forever:'Loop marker',action:'Custom Rust action',stop:'Stop',pet_config:'Pet configuration',pet_time:'Advance pet time',pet_input:'Read comfort input',pet_render:'Render pet'};
 const csrf=()=>document.cookie.split('; ').find(x=>x.startsWith('csrftoken='))?.split('=')[1];
 function log(value){$('output').textContent=value||'';$('output').scrollTop=$('output').scrollHeight;}
 function button(label,handler){const b=document.createElement('button');b.textContent=label;b.onclick=handler;return b;}
@@ -58,6 +58,13 @@ async function task(fn){if(busy||updateRestarting)return;busy=true;controls();tr
 function checkShape(f){
  if(!f||f.version!==1||f.program?.target!=='esp32s3'||!Array.isArray(f.nodes)||!Array.isArray(f.edges)||!Array.isArray(f.variables))throw Error('Expected version 1 ESP32-S3 flow with nodes, edges and variables arrays.');
  if(f.nodes.length>300||f.edges.length>600||f.variables.length>128)throw Error('Flow exceeds workspace limits.');
+ // Migrate old saved/imported/recovered pet projects without resetting settings.
+ if(Object.hasOwn(f.program,'pet')&&f.nodes.some(n=>['pet_time','pet_input','pet_render'].includes(n?.type))){
+  if(f.nodes.some(n=>n?.type==='pet_config'))throw Error('Remove legacy program.pet; configuration belongs in the configuration node.');
+  let id='config';while(f.nodes.some(n=>n?.id===id))id+='_';
+  f.nodes.push({id,type:'pet_config',label:'Pet configuration',position:{x:330,y:40},data:f.program.pet});
+  delete f.program.pet;
+ }
  const ids=new Set();
  for(const n of f.nodes){
   if(!n||typeof n.id!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(n.id)||ids.has(n.id)||!Object.hasOwn(catalog.kinds,n.type)||!n.data||typeof n.data!=='object'||Array.isArray(n.data))throw Error('Invalid node or duplicate ID.');
@@ -77,7 +84,7 @@ function pending(){return jsonDirty||varsDirty||nodeDirty;}
 function guard(){if(pending())throw Error('Apply pending JSON, variable, or node-property edits first.');}
 function replace(f){flow=checkShape(clone(f));selected=null;jsonDirty=varsDirty=nodeDirty=false;$('program-name').value=flow.program.name||'Untitled';$('variables').value=JSON.stringify(flow.variables,null,2);changed();render();}
 function showTab(next){if(next!==tab&&pending()){log('Apply pending edits before switching tabs.');return;}tab=next;for(const t of ['graph','json','rust'])$(t+'-pane').hidden=t!==next;for(const b of document.querySelectorAll('[data-tab]'))b.classList.toggle('active',b.dataset.tab===next);}
-function summary(n){const d=n.data;if(n.type==='set_variable')return d.name+' = '+format(d.value);if(n.type==='print')return format(d.expression);if(n.type==='delay_ms')return format(d.duration)+' ms';if(n.type==='decision')return format(d.condition);if(n.type==='action')return d.description||'Custom Rust';return n.id;}
+function summary(n){const d=n.data;if(n.type==='pet_config')return d.segments+' segments · '+d.segment_ms/1000+'s each · '+d.rim_px+'px';if(n.type==='set_variable')return d.name+' = '+format(d.value);if(n.type==='print')return format(d.expression);if(n.type==='delay_ms')return format(d.duration)+' ms';if(n.type==='decision')return format(d.condition);if(n.type==='action')return d.description||'Custom Rust';return n.id;}
 function format(v){return typeof v==='string'?v:JSON.stringify(v);}
 function wires(){
  const ns='http://www.w3.org/2000/svg',svg=$('wires');svg.replaceChildren();
@@ -115,25 +122,57 @@ function field(parent,name,input){const l=element('label',name);l.className='fie
 function inspect(){
  const box=$('inspector');box.replaceChildren();const n=flow.nodes.find(n=>n.id===selected);if(!n){box.append(element('p','Select a node.'));return;}
  box.append(element('p',titles[n.type]+' · '+n.id));
+ if(n.type==='pet_config'){
+  box.append(element('p','All pet settings. This node configures the program once and does not need connections.'));
+  const inputs={};
+  const total=element('p');total.className='hint';
+  function refreshTotal(){
+   const segments=Number(inputs.segments.value),duration=Number(inputs.segment_ms.value),blank=Number(inputs.blank_ms.value);
+   total.textContent='Rotation: '+(segments*duration/1000)+' s · Including blank: '+((segments*duration+blank)/1000)+' s · '+(segments? (360/segments).toFixed(2):'—')+'° per segment.';
+  }
+  for(const spec of catalog.pet_config_fields){
+   const input=element(spec.options?'select':'input');
+   if(spec.options){for(const v of spec.options){const o=element('option',String(v));o.value=String(v);input.append(o);}}
+   else{input.type='number';input.min=spec.min;input.max=spec.max;input.step=1;input.required=true;}
+   input.value=String(n.data[spec.key]??catalog.defaults.pet_config[spec.key]);field(box,spec.label,input);
+   inputs[spec.key]=input;input.oninput=input.onchange=()=>{nodeDirty=true;refreshTotal();};
+  }
+  refreshTotal();box.append(total);
+  box.append(button('Apply configuration',()=>{
+   try{
+    const data={...n.data};
+    for(const spec of catalog.pet_config_fields){
+     const input=inputs[spec.key];
+     if(!input.checkValidity())throw Error('Invalid '+spec.label+'.');
+     data[spec.key]=spec.key==='panel'?input.value:Number(input.value);
+    }
+    if(data.blink_ms>data.segment_ms)throw Error('Blink interval cannot exceed segment duration.');
+    if(data.gap_px*data.segments>=1400)throw Error('Segment gaps exceed usable circumference.');
+    n.data=data;nodeDirty=false;changed();render();log('Pet configuration applied.');
+   }catch(e){log(e.message);}
+  }));
+  box.append(button('Reset configuration defaults',()=>{if(confirm('Reset pet settings to defaults?')){n.data=clone(catalog.defaults.pet_config);nodeDirty=false;changed();render();}}));
+  return;
+ }
  const label=field(box,'Label',element('input'));label.value=n.label||titles[n.type];
  const data=field(box,'Parameters (JSON)',element('textarea'));data.value=JSON.stringify(n.data,null,2);
  label.oninput=data.oninput=()=>{nodeDirty=true;};
  box.append(button('Apply properties',()=>{try{const value=JSON.parse(data.value);if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Parameters must be an object.');n.data=value;n.label=label.value;nodeDirty=false;changed();render();}catch(e){log(e.message);}}));
  for(const port of catalog.kinds[n.type]){
   const s=field(box,'Connect '+port+' to',element('select'));const empty=element('option','— Not connected —');empty.value='';s.append(empty);
-  for(const target of flow.nodes.filter(x=>x.type!=='start')){const o=element('option',(target.label||titles[target.type])+' ('+target.id+')');o.value=target.id;s.append(o);}
+  for(const target of flow.nodes.filter(x=>x.type!=='start'&&x.type!=='pet_config')){const o=element('option',(target.label||titles[target.type])+' ('+target.id+')');o.value=target.id;s.append(o);}
   const old=flow.edges.find(e=>e.from===n.id&&e.port===port)?.to||'';s.value=old;s.onchange=()=>{if(pending()){s.value=old;log('Apply pending properties first.');return;}flow.edges=flow.edges.filter(e=>!(e.from===n.id&&e.port===port));if(s.value)flow.edges.push({from:n.id,to:s.value,port});changed();wires();inspect();};
  }
  box.append(button('Delete node',()=>{if(pending()){log('Apply pending properties first.');return;}if(!confirm('Delete this node and its connections?'))return;flow.nodes=flow.nodes.filter(x=>x.id!==n.id);flow.edges=flow.edges.filter(e=>e.from!==n.id&&e.to!==n.id);selected=null;changed();render();}));
 }
-function add(kind){if(pending()){log('Apply pending edits first.');return;}if(kind==='start'&&flow.nodes.some(n=>n.type==='start')){log('Only one Start node is allowed.');return;}if(flow.nodes.length>=300){log('Node limit reached.');return;}const id='n_'+crypto.randomUUID().replaceAll('-','').slice(0,16);const n={id,type:kind,label:titles[kind],data:clone(catalog.defaults[kind]),position:{x:$('viewport').scrollLeft+40+Math.random()*70,y:$('viewport').scrollTop+40+Math.random()*70}};flow.nodes.push(n);selected=id;changed();render();}
+function add(kind){if(pending()){log('Apply pending edits first.');return;}if(kind==='pet_config'&&flow.nodes.some(n=>n.type==='pet_config')){select(flow.nodes.find(n=>n.type==='pet_config').id);return;}if(kind==='start'&&flow.nodes.some(n=>n.type==='start')){log('Only one Start node is allowed.');return;}if(flow.nodes.length>=300){log('Node limit reached.');return;}const id='n_'+crypto.randomUUID().replaceAll('-','').slice(0,16);const n={id,type:kind,label:titles[kind],data:clone(catalog.defaults[kind]),position:{x:$('viewport').scrollLeft+40+Math.random()*70,y:$('viewport').scrollTop+40+Math.random()*70}};flow.nodes.push(n);selected=id;changed();render();}
 function download(name,content,type){const a=element('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 async function scan(){const d=await request('/api/ports/'),old=$('port').value;$('port').replaceChildren();for(const p of d.ports){const o=element('option',p.device+' — '+p.description);o.value=p.device;$('port').append(o);}if(d.ports.some(p=>p.device===old))$('port').value=old;else if(d.ports.some(p=>p.device==='COM5'))$('port').value='COM5';}
 async function check(){const d=await request('/api/native/info/');ready=d.ready;missingRust=d.missing||[];log(d.output);}
 async function execute(action){guard();if(action==='flash'&&!confirm('Replace firmware on '+$('port').value+' with this flow?'))return;log(action==='flash'?'Building and flashing…':action==='build'?'Building native firmware…':'Validating flow…');const d=await request('/api/flow/operation/',{action,flow,port:$('port').value,confirm:action==='flash'});generated=d.rust;$('rust').value=d.rust;log(d.output);if(action==='generate')showTab('rust');if(action==='flash')await scan();}
 $('program-name').oninput=()=>{flow.program.name=$('program-name').value;changed();};
 $('new').onclick=()=>{if(pending()||!confirm('Replace current flow with a new flow?'))return;replace({version:1,program:{name:'Untitled',target:'esp32s3'},variables:[],nodes:[{id:'start',type:'start',label:'Start',position:{x:60,y:40},data:{}}],edges:[]});showTab('graph');};
-$('pet-example').onclick=()=>{if(!pending()&&confirm('Replace current flow with the virtual pet example?')){replace(catalog.pet_sample);showTab('graph');log('Virtual pet loaded. Edit program.pet in the JSON tab to configure segment count, timing, rim thickness or panel.');}};
+$('pet-example').onclick=()=>{if(!pending()&&confirm('Replace current flow with the virtual pet example?')){replace(catalog.pet_sample);showTab('graph');log('Virtual pet loaded. Select the Pet configuration node to edit all settings.');}};
 $('example').onclick=()=>{if(!pending()&&confirm('Replace current flow with the counter example?')){replace(catalog.sample);showTab('graph');}};
 $('open').onclick=()=>{if(!pending()&&confirm('Replace current flow with a JSON file?'))$('file').click();};
 $('file').onchange=async()=>{try{const f=$('file').files[0];if(f){if(f.size>450000)throw Error('Flow file too large.');replace(JSON.parse(await f.text()));showTab('graph');}}catch(e){log(e.message);}finally{$('file').value='';}};

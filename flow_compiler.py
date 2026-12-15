@@ -3,19 +3,19 @@ import ast
 import re
 from collections import defaultdict
 from native_compiler import HEADER, Compiler, CompileError, rust_string
-from pet_flow import PET_KINDS, profile, rust_parts
+from pet_flow import PET_KINDS, CONFIG_KIND, CONFIG_DEFAULTS, migrate_flow, profile, rust_parts
 
 KINDS = {
     "start": ["next"], "set_variable": ["next"], "print": ["next"],
     "delay_ms": ["next"], "decision": ["true", "false"], "loop_forever": ["next"],
-    "action": ["next"], "stop": [], **PET_KINDS,
+    "action": ["next"], "stop": [], CONFIG_KIND: [], **PET_KINDS,
 }
 DEFAULTS = {
     "start": {}, "set_variable": {"name": "counter", "value": "counter + 1"},
     "print": {"expression": "counter"}, "delay_ms": {"duration": "1000"},
     "decision": {"condition": "counter > 10"}, "loop_forever": {},
     "action": {"description": "Describe the intended operation", "code": ""},
-    "stop": {}, **{k: {} for k in PET_KINDS},
+    "stop": {}, CONFIG_KIND: CONFIG_DEFAULTS, **{k: {} for k in PET_KINDS},
 }
 SAMPLE = {
     "version": 1, "program": {"name": "Counter demo", "target": "esp32s3"},
@@ -81,6 +81,7 @@ def expression_ast(value):
 
 
 def compile_flow(flow):
+    flow = migrate_flow(flow)
     if not isinstance(flow, dict) or type(flow.get("version")) is not int or flow["version"] != 1:
         error("Expected a version 1 flow object.")
     program = flow.get("program")
@@ -107,6 +108,8 @@ def compile_flow(flow):
         a,b,p = edge.get("from"),edge.get("to"),edge.get("port","next")
         if not isinstance(a,str) or not isinstance(b,str) or a not in by_id or b not in by_id:
             error("Edge references a missing node.")
+        if by_id[a]["type"] == CONFIG_KIND or by_id[b]["type"] == CONFIG_KIND:
+            error("Configuration nodes are declarative; do not connect them to execution edges.")
         if b == starts[0]:
             error("Start cannot have incoming edges.")
         if not isinstance(p,str) or p not in KINDS[by_id[a]["type"]] or p in outgoing[a]:
@@ -121,8 +124,9 @@ def compile_flow(flow):
         if nid not in visited:
             visited.add(nid)
             todo.extend(outgoing[nid].values())
-    if visited != set(by_id):
-        error("Unreachable nodes: " + ", ".join(sorted(set(by_id)-visited)))
+    execution_ids = {nid for nid, node in by_id.items() if node["type"] != CONFIG_KIND}
+    if visited != execution_ids:
+        error("Unreachable nodes: " + ", ".join(sorted(execution_ids-visited)))
     compiler = Compiler()
     pet = profile(program, nodes)
     lines = [HEADER.rstrip()]
@@ -142,6 +146,7 @@ def compile_flow(flow):
         value, value_type = compiler.expression(ast.Constant(value=initial))
         compiler.vars[name] = TYPES[typ]
         lines.append(f"    let mut {name}: {value_type} = {value};")
+    nodes = [n for n in nodes if n["type"] != CONFIG_KIND]
     indexes = {n["id"]: i for i,n in enumerate(nodes)}
     lines += [f"    let mut state: u16 = {indexes[starts[0]]};", "    loop {", "        match state {"]
     def expr(value, expected=None):

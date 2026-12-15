@@ -194,11 +194,11 @@ examples/virtual_pet.espflow.json. Select current flow and build/flash.
 The example includes native display, button and touchscreen support for
 the standard Waveshare ESP32-S3-Touch-AMOLED-1.43 / 1.43-B, not 1.43C.
 Pin assignments follow the Waveshare factory example. Default SH8601;
-select co5300 in program.pet.panel if your panel is the CO5300 revision.
+select co5300 in the configuration node's Panel field if your panel is the CO5300 revision.
 The CO5300 option uses the vendor's six-pixel column offset.
 Set rotation to 0, 90, 180 or 270 to adjust orientation.
 
-Edit program.pet in the JSON tab: segments (default 5), segment_ms (5000),
+Select the Pet configuration node in the flow editor: segments (default 5), segment_ms (5000),
 blank_ms (5000), blink_ms (500), rim_px (8), gap_px (4). Segment angle is
 360 / segments. Radial thickness stays constant regardless of count.
 Each segment lasts segment_ms; an entire rotation lasts segments *
@@ -223,3 +223,6 @@ environment and freshly read Windows registry PATH, and reuses existing
 components. Install Rust setup is idempotent and skips a complete installation.
 The status panel identifies missing components rather than assuming all of
 Rust is absent. Standard desktop Rust alone is not the ESP32 Xtensa toolchain.
+
+
+Pet configuration is a single declarative node with labeled numeric and dropdown fields. It does not require execution edges. Older projects with program.pet are migrated on load or compilation. Settings are stored in the node's data object and included in exported and embedded flow JSON.

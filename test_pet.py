@@ -2,7 +2,7 @@ from copy import deepcopy
 from django.test import SimpleTestCase
 from flow_compiler import compile_flow, CompileError
 from flow_metadata import embed, encode, recover
-from pet_flow import SAMPLE
+from pet_flow import SAMPLE, migrate_flow
 
 class PetTests(SimpleTestCase):
     def test_sample(self):
@@ -14,7 +14,7 @@ class PetTests(SimpleTestCase):
 
     def test_dynamic(self):
         other=deepcopy(SAMPLE)
-        other["program"]["pet"].update(segments=12,segment_ms=2000)
+        next(n for n in other["nodes"] if n["type"]=="pet_config")["data"].update(segments=12,segment_ms=2000)
         rust=compile_flow(other)
         self.assertIn("segments: 12",rust)
         self.assertIn("segment_ms: 2000",rust)
@@ -23,9 +23,24 @@ class PetTests(SimpleTestCase):
     def test_bad_config(self):
         for key,value in (("segments",0),("rim_px",20),("segment_ms",0),("panel","unknown")):
             other=deepcopy(SAMPLE)
-            other["program"]["pet"][key]=value
+            next(n for n in other["nodes"] if n["type"]=="pet_config")["data"][key]=value
             with self.assertRaises(CompileError): compile_flow(other)
 
     def test_catalog(self):
         self.assertEqual(self.client.get("/api/flow/catalog/").json()["pet_sample"],SAMPLE)
         self.assertContains(self.client.get("/"),"Virtual pet example")
+
+
+    def test_single_config_and_legacy_migration(self):
+        legacy=deepcopy(SAMPLE)
+        node=legacy["nodes"].pop()
+        legacy["program"]["pet"]=node["data"]
+        self.assertEqual(compile_flow(legacy),compile_flow(SAMPLE))
+        self.assertEqual(migrate_flow(legacy),SAMPLE)
+        duplicate=deepcopy(SAMPLE)
+        duplicate["nodes"].append(dict(node,id="extra_config"))
+        with self.assertRaises(CompileError): compile_flow(duplicate)
+        invalid=deepcopy(SAMPLE)
+        invalid["edges"].append({"from":"config","to":"time","port":"next"})
+        with self.assertRaises(CompileError): compile_flow(invalid)
+        self.assertContains(self.client.get("/"),"Apply configuration")

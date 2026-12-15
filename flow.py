@@ -7,7 +7,7 @@ from django.views.decorators.http import require_GET, require_POST
 from flow_compiler import compile_flow, SAMPLE, KINDS, DEFAULTS
 import native
 from flow_metadata import embed
-from pet_flow import SAMPLE as PET_SAMPLE
+from pet_flow import SAMPLE as PET_SAMPLE, CONFIG_FIELDS, migrate_flow
 
 
 @ensure_csrf_cookie
@@ -18,7 +18,7 @@ def index(request):
 
 @require_GET
 def catalog(request):
-    return JsonResponse({"sample": SAMPLE, "kinds": KINDS, "defaults": DEFAULTS, "pet_sample": PET_SAMPLE})
+    return JsonResponse({"sample": SAMPLE, "kinds": KINDS, "defaults": DEFAULTS, "pet_sample": PET_SAMPLE, "pet_config_fields": CONFIG_FIELDS})
 
 
 @require_POST
@@ -31,7 +31,8 @@ def operation(request):
         action = data.get("action")
         if action not in ("validate", "generate", "build", "flash"):
             raise ValueError("Unknown flow action.")
-        rust = embed(compile_flow(data.get("flow")), data.get("flow"))
+        current = migrate_flow(data.get("flow"))
+        rust = embed(compile_flow(current), current)
         if action in ("validate", "generate"):
             return JsonResponse({"rust": rust, "output": "Flow validated. Rust generated."})
         if not LOCK.acquire(blocking=False):
