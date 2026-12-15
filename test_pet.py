@@ -79,9 +79,11 @@ class PetTests(SimpleTestCase):
         rust=compile_flow(SAMPLE)
         for color in ('("RED",0xf800u16)', '("GREEN",0x07e0)', '("BLUE",0x001f)', '("WHITE",0xffff)', '("BLACK",0x0000)'):
             self.assertIn(color,rust)
-        start=rust.index('for (name,color) in')
+        start=rust.index('for (index,(name,color)) in')
         end=rust.index('Startup color cycle completed',start)
         block=rust[start:end]
         self.assertIn('strip(&mut spi,y,rows',block)
-        self.assertIn('delay.delay_millis(1000);',block)
+        self.assertIn('cycle_start+200*(index as u64+1)',block)
+        self.assertIn('delay.delay_millis(deadline.saturating_sub(now()) as u32);',block)
+        self.assertNotIn('delay.delay_millis(1000);',block)
         self.assertLess(end,rust.index('let mut game=Game::new'))
