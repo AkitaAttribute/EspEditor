@@ -211,7 +211,7 @@ impl Hardware {
         let touched=self.touch.write_read(0x38u8,&[0x02],&mut count).is_ok() && (count[0]&0x0f)!=0;
         let tap=self.touch_edge.sample(touched);
         let press=self.button_edge.sample(self.button.is_low());
-        if (tap||press)&&self.game.comfort(){self.frame=self.game.update(now());println!("[pet] Comfort applied: {:?}",self.frame.mood);}
+        if (tap||press)&&self.game.comfort(){self.frame=self.game.update(now());println!("[pet] Comfort applied: {:?}; next mood decrease protected",self.frame.mood);}
     }
     pub fn render(&mut self) {
         if self.last==Some(self.frame){return;}

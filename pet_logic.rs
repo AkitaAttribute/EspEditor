@@ -36,10 +36,16 @@ impl Game {
         let cycle = active + self.config.blank_ms;
         let events = if elapsed < active { 0 } else { 1 + (elapsed - active) / cycle };
         if events > self.events {
-            self.mood = match (self.mood, events - self.events) {
-                (Mood::Happy, 1) => Mood::Neutral,
-                _ => Mood::Sad,
-            };
+            // Successful comfort cancels the next scheduled mood decrease.
+            // The rim still cycles, and the allowance renews even when decay
+            // is skipped, so a sad pet can recover over consecutive rotations.
+            let losses = (events - self.events).saturating_sub(u64::from(self.comfort_used));
+            if losses > 0 {
+                self.mood = match (self.mood, losses) {
+                    (Mood::Happy, 1) => Mood::Neutral,
+                    _ => Mood::Sad,
+                };
+            }
             self.events = events;
             // Blank period belongs to the following comfort allowance.
             self.comfort_used = false;
@@ -96,7 +102,28 @@ mod tests {
         g.update(55000);
         assert!(g.comfort()); assert_eq!(g.mood,Mood::Neutral);
         assert!(!g.comfort()); g.update(60000); assert!(!g.comfort());
-        g.update(85000); assert!(g.comfort()); assert_eq!(g.mood,Mood::Neutral);
+        // The protected boundary renews the allowance without losing mood.
+        assert_eq!(g.update(85000).mood,Mood::Neutral);
+        assert!(g.comfort()); assert_eq!(g.mood,Mood::Happy);
+        assert!(!g.comfort());
+        assert_eq!(g.update(115000).mood,Mood::Happy);
+        // No successful interaction in the next cycle: decay resumes.
+        assert_eq!(g.update(145000).mood,Mood::Neutral);
+        assert_eq!(g.update(175000).mood,Mood::Sad);
+    }
+    #[test] fn comfort_does_not_reset_rim_or_accumulate_protection() {
+        let mut g=Game::new(cfg(),0);
+        g.update(55000);
+        let before=g.update(71000);
+        assert!(g.comfort());
+        let after=g.update(71000);
+        assert_eq!(before.completed,after.completed);
+        assert_eq!(before.blinking,after.blinking);
+        assert_eq!(before.blank,after.blank);
+        assert_eq!(after.mood,Mood::Neutral);
+        assert!(!g.comfort());
+        // Two elapsed boundaries: skip exactly one, then decay normally.
+        assert_eq!(g.update(115000).mood,Mood::Sad);
     }
     #[test] fn different_count_and_time() {
         let mut c=cfg(); c.segments=10; c.segment_ms=1000;

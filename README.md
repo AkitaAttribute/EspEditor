@@ -203,9 +203,12 @@ blank_ms (5000), blink_ms (500), rim_px (8), gap_px (4). Segment angle is
 360 / segments. Radial thickness stays constant regardless of count.
 Each segment lasts segment_ms; an entire rotation lasts segments *
 segment_ms, plus the separate blank period. The event worsens mood once
-at completion. GPIO0 and FT3168 touch use separate debounced edges and
-share one comfort allowance per cycle; a press during the blank phase
-counts toward the following rotation. Text faces are drawn using a
+at the end of the active rotation unless a successful comfort interaction
+protected that boundary. Touch and the programmable button share one
+comfort allowance per cycle; a press during the blank phase counts toward
+the following rotation. Successful comfort raises mood immediately, skips
+the next scheduled decrease, and permits another successful interaction
+after that boundary. The visual rim continues without resetting. Text faces are drawn using a
 small fixed glyph font; no pet image assets are needed. Color is green
 for the rim and white for the face against black. The first version
 redraws only on visible state changes using 8-row QSPI DMA strips.
