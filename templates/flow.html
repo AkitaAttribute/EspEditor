@@ -6,7 +6,7 @@
 
 dialog{background:#222936;color:inherit;border:1px solid #49566b;border-radius:9px;width:min(660px,95vw);padding:18px;max-height:90vh;overflow:auto}dialog::backdrop{background:#0009}dialog h2{margin:0 0 10px}dialog label{display:block;margin:10px 0}dialog input[type=file]{max-width:100%}#advanced-tools{position:relative}#advanced-tools[open]{background:#293345;padding:5px;border-radius:5px}#advanced-tools a{display:inline-block;margin:4px}#advanced-tools summary{cursor:pointer}#install-rust{background:#315c8b;border-color:#85bafa}
 </style></head><body>
-<header><b>ESPeditor</b><details id="advanced-tools"><summary>Advanced tools</summary><a href="/native/">Source code editor</a> <a href="/micropython/">MicroPython file editor</a></details><span id="status">Loading workspace</span></header>
+<header><b>ESPeditor</b><details id="advanced-tools"><summary>Advanced tools</summary><a href="/native/">Source code editor</a> <a href="/micropython/">MicroPython file editor</a></details><small id="revision">Version —</small><button id="git-update">Update from Git</button><span id="status">Loading workspace</span></header>
 <div class="toolbar"><input id="program-name" aria-label="Program name"><button id="new">New</button><button id="example">Counter example</button><button id="open">Open JSON</button><input type="file" id="file" accept=".json,application/json" hidden><button id="save">Save JSON</button><button id="validate">Validate</button><button id="generate">Generate Rust</button><button id="build">Build</button><label>Port <select id="port" aria-label="Port"></select></label><button id="scan">Refresh ports</button><button id="toolchain">Check Rust setup</button><button id="install-rust">Install Rust setup</button></div>
 <div class="toolbar" id="firmware-toolbar"><b>Firmware</b><select id="firmware-choice" aria-label="Firmware to flash"><option value="flow">Current flow (native Rust)</option></select><button id="download-firmware">Download firmware</button><button id="flash">Flash selected firmware</button><small id="firmware-hint">Builds and flashes the current flow.</small></div>
 <div class="tabs"><button data-tab="graph" class="active">Flow editor</button><button data-tab="json">JSON</button><button data-tab="rust">Generated Rust</button><small>Drag nodes. Select a node to edit its properties and outgoing connections.</small></div>
@@ -27,7 +27,7 @@ dialog{background:#222936;color:inherit;border:1px solid #49566b;border-radius:9
 <script>
 const $=id=>document.getElementById(id);
 const key='espeditor-flow-v1', clone=x=>JSON.parse(JSON.stringify(x));
-let firmwareItems=[],setupRunning=false;
+let firmwareItems=[],setupRunning=false,updateRestarting=false;
 let flow, catalog, selected=null, tab='graph', busy=false, ready=false, jsonDirty=false, varsDirty=false, nodeDirty=false, generated=null;
 const titles={start:'Start',set_variable:'Set variable',print:'Print / log',delay_ms:'Delay (ms)',decision:'Decision',loop_forever:'Loop marker',action:'Custom Rust action',stop:'Stop'};
 const csrf=()=>document.cookie.split('; ').find(x=>x.startsWith('csrftoken='))?.split('=')[1];
@@ -36,18 +36,19 @@ function button(label,handler){const b=document.createElement('button');b.textCo
 function element(tag,value){const e=document.createElement(tag);if(value!==undefined)e.textContent=value;return e;}
 async function request(url,body){const r=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||r.statusText);return d;}
 function controls(){
- for(const b of document.querySelectorAll('button'))b.disabled=busy;
- for(const e of document.querySelectorAll('input,select,textarea'))e.disabled=busy;
- $('build').disabled=busy||setupRunning||!ready;
+ for(const b of document.querySelectorAll('button'))b.disabled=busy||updateRestarting;
+ for(const e of document.querySelectorAll('input,select,textarea'))e.disabled=busy||updateRestarting;
+ $('build').disabled=busy||setupRunning||updateRestarting||!ready;
  const choice=$('firmware-choice').value;
- $('flash').disabled=busy||setupRunning||!$('port').value||(choice==='flow'&&!ready);
- $('download-firmware').disabled=busy||setupRunning||choice==='flow'||choice==='custom';
- $('install-rust').disabled=busy||setupRunning||ready;$('install-rust').textContent=setupRunning?'Installing Rust…':ready?'Rust installed':'Install Rust setup';
- $('serial').disabled=busy||setupRunning||!$('port').value;
- $('toolchain').disabled=busy||setupRunning;
- $('status').textContent=setupRunning?'Installing Rust…':busy?'Working…':ready?'Rust ready':'Rust setup required';
+ $('flash').disabled=busy||setupRunning||updateRestarting||!$('port').value||(choice==='flow'&&!ready);
+ $('download-firmware').disabled=busy||setupRunning||updateRestarting||choice==='flow'||choice==='custom';
+ $('install-rust').disabled=busy||setupRunning||updateRestarting||ready;$('install-rust').textContent=setupRunning?'Installing Rust…':ready?'Rust installed':'Install Rust setup';
+ $('serial').disabled=busy||setupRunning||updateRestarting||!$('port').value;
+ $('toolchain').disabled=busy||setupRunning||updateRestarting;
+ $('git-update').disabled=busy||setupRunning||updateRestarting;
+ $('status').textContent=updateRestarting?'Restarting ESPeditor…':setupRunning?'Installing Rust…':busy?'Working…':ready?'Rust ready':'Rust setup required';
 }
-async function task(fn){if(busy)return;busy=true;controls();try{await fn();}catch(e){log('Error: '+e.message);}finally{busy=false;controls();}}
+async function task(fn){if(busy||updateRestarting)return;busy=true;controls();try{await fn();}catch(e){log('Error: '+e.message);}finally{busy=false;controls();}}
 function checkShape(f){
  if(!f||f.version!==1||f.program?.target!=='esp32s3'||!Array.isArray(f.nodes)||!Array.isArray(f.edges)||!Array.isArray(f.variables))throw Error('Expected version 1 ESP32-S3 flow with nodes, edges and variables arrays.');
  if(f.nodes.length>300||f.edges.length>600||f.variables.length>128)throw Error('Flow exceeds workspace limits.');
@@ -95,7 +96,7 @@ function render(){
   const el=element('div');el.className='node'+(n.id===selected?' selected':'');el.dataset.kind=n.type;el.style.left=n.position.x+'px';el.style.top=n.position.y+'px';el.append(element('b',n.label||titles[n.type]),element('small',titles[n.type]),element('small',summary(n)));
   el.tabIndex=0;el.setAttribute('role','button');el.setAttribute('aria-label',n.label||titles[n.type]);
   el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(n.id);}};
-  el.onpointerdown=e=>{if(busy||e.button!==0||pending())return;if(!select(n.id,false))return;el.setPointerCapture(e.pointerId);const sx=e.clientX,sy=e.clientY,ox=n.position.x,oy=n.position.y;
+  el.onpointerdown=e=>{if(busy||updateRestarting||e.button!==0||pending())return;if(!select(n.id,false))return;el.setPointerCapture(e.pointerId);const sx=e.clientX,sy=e.clientY,ox=n.position.x,oy=n.position.y;
    el.onpointermove=ev=>{n.position.x=Math.min(40000,Math.max(0,ox+ev.clientX-sx));n.position.y=Math.min(40000,Math.max(0,oy+ev.clientY-sy));el.style.left=n.position.x+'px';el.style.top=n.position.y+'px';resizeBoard();wires();};
    const end=()=>{el.onpointermove=null;el.onpointerup=null;el.onpointercancel=null;changed();};el.onpointerup=end;el.onpointercancel=end;
   };
@@ -203,5 +204,37 @@ $('install-rust').onclick=async()=>{
  try{await request('/api/native/setup/',{});await pollSetup();}
  catch(e){setupRunning=false;controls();log('Error: '+e.message);}
 };
-task(async()=>{catalog=await request('/api/flow/catalog/');for(const kind of Object.keys(catalog.kinds))$('palette').append(button(titles[kind],()=>add(kind)));try{replace(JSON.parse(localStorage.getItem(key)||'null')||catalog.sample);}catch(e){replace(catalog.sample);log('Saved draft could not be restored: '+e.message);}await scan();await loadFirmware();const setup=await request('/api/native/setup/status/');if(setup.state==='running'){setupRunning=true;pollSetup();}else{await check();}});
+async function updateInfo(){
+ const d=await request('/api/update/info/');$('revision').textContent=d.revision?'Version '+d.revision.slice(0,8):'Version unavailable';return d;
+}
+async function awaitRestart(previous,revision,output){
+ for(let attempt=0;attempt<180;attempt++){
+  await new Promise(resolve=>setTimeout(resolve,1000));
+  try{
+   const r=await fetch('/api/update/info/?t='+Date.now(),{cache:'no-store'}),d=await r.json();
+   if(r.ok&&d.instance!==previous&&d.revision===revision){
+    try{sessionStorage.setItem('espeditor-update-message',output);}catch(e){}
+    location.reload();return;
+   }
+  }catch(e){}
+ }
+ updateRestarting=false;controls();log(output+'\nCould not reconnect automatically. Check the launcher window and restart ESPeditor if needed.');
+}
+$('git-update').onclick=()=>task(async()=>{
+ guard();
+ // Refuse restart if the current flow cannot be persisted.
+ try{localStorage.setItem(key,JSON.stringify(flow));}catch(e){throw Error('Save JSON to disk before updating; local draft storage is unavailable.');}
+ log('Checking GitHub for updates…');
+ let d=await request('/api/update/',{backup:false});
+ if(d.needs_backup){
+  log(d.output);
+  if(!confirm(d.output+'\n\nSave these changes in a Git stash and update the application?'))return;
+  log('Backing up tracked changes and updating…');
+  d=await request('/api/update/',{backup:true});
+ }
+ log(d.output);
+ if(d.changed&&d.restart){updateRestarting=true;controls();await awaitRestart(d.instance,d.revision,d.output);}
+ else await updateInfo();
+});
+task(async()=>{catalog=await request('/api/flow/catalog/');for(const kind of Object.keys(catalog.kinds))$('palette').append(button(titles[kind],()=>add(kind)));try{replace(JSON.parse(localStorage.getItem(key)||'null')||catalog.sample);}catch(e){replace(catalog.sample);log('Saved draft could not be restored: '+e.message);}await updateInfo();await scan();await loadFirmware();const setup=await request('/api/native/setup/status/');if(setup.state==='running'){setupRunning=true;pollSetup();}else{await check();}try{const message=sessionStorage.getItem('espeditor-update-message');if(message){sessionStorage.removeItem('espeditor-update-message');log(message);}}catch(e){}});
 </script></body></html>

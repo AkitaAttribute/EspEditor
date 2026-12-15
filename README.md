@@ -131,3 +131,22 @@ Windows computer, does not flash the board, reports progress in the output
 panel, and enables native builds after successful installation. Existing
 components are reused. setup_rust.bat remains an optional manual fallback.
 Advanced source and MicroPython file editors are grouped under Advanced tools.
+
+
+### Updating ESPeditor
+
+Click **Update from Git** in the main header. The current commit is displayed
+alongside the button. This fetches official origin/main and fast-forwards the
+local main branch, downloading only the required Git objects and updating
+changed tracked files. If tracked application files have been edited, the
+button asks whether to save those edits in a Git stash before proceeding.
+The stash is retained (not automatically reapplied). See git stash list and
+git stash show to inspect it. Untracked and ignored files are not removed;
+collisions stop the update. Local commits and other branches are not reset.
+No git clean or reset --hard is used.
+
+When launched through start.bat, the supervisor restarts Django, installs
+changed Python requirements if needed, and the existing browser tab reloads
+after the new server is ready. Browser drafts, .venv, .native, and .firmware
+are preserved. If launched directly via manage.py, restart manually after
+updating. The updater requires an existing Git clone with Git on PATH.

@@ -193,8 +193,11 @@ import firmware
 import native
 import flow
 import rust_setup
+import git_update
 
 urlpatterns = [path("", flow.index),
+               path("api/update/info/", git_update.info),
+               path("api/update/", git_update.update),
                path("api/flow/catalog/", flow.catalog),
                path("api/flow/operation/", flow.operation),
                path("micropython/", index),
