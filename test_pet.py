@@ -54,9 +54,9 @@ class PetTests(SimpleTestCase):
 
     def test_display_startup_diagnostics_and_commands(self):
         rust = compile_flow(SAMPLE)
-        self.assertIn("packet[..4].copy_from_slice(&[0x02,0,cmd,0])", rust)
-        self.assertIn("Command::None, Address::None", rust)
-        self.assertLess(rust.index("command(&mut spi,0x3a"), rust.index("command(&mut spi,0x11"))
+        self.assertIn("spi.write(DataMode::Single,0x02,u32::from(cmd)<<8,data)", rust)
+        self.assertIn("self.cs.set_low()", rust)
+        self.assertIn("self.cs.set_high()", rust)
         self.assertLess(rust.index("command(&mut spi,0x51,&[0xff])"), rust.index("hw.render()"))
         self.assertIn("[pet] Initial frame transmitted", rust)
         self.assertIn("[pet] Alive:", rust)
@@ -67,8 +67,9 @@ class PetTests(SimpleTestCase):
         self.assertIn("read_register(spi,0xda)",rust)
         self.assertIn("Some(0x86)",rust)
         self.assertIn("Some(0xff)",rust)
+        self.assertIn("following Waveshare default CO5300 path",rust)
         self.assertIn("Startup display test: red, green, blue, white, black",rust)
-        self.assertIn("if self.co5300 {6}else{0}",rust)
+        self.assertIn("strip(&mut self.spi,y,rows,self.co5300,",rust)
         self.assertIn("co5300: true}, false);",rust)
         override=deepcopy(SAMPLE)
         next(n for n in override["nodes"] if n["type"]=="pet_config")["data"]["panel"]="force_sh8601"
@@ -87,3 +88,12 @@ class PetTests(SimpleTestCase):
         self.assertIn('delay.delay_millis(deadline.saturating_sub(now()) as u32);',block)
         self.assertNotIn('delay.delay_millis(1000);',block)
         self.assertLess(end,rust.index('let mut game=Game::new'))
+
+    def test_reference_co5300_transport(self):
+        rust=compile_flow(SAMPLE)
+        self.assertIn("let cs=Output::new(p.GPIO9,Level::High",rust)
+        self.assertNotIn(".with_cs(p.GPIO9)",rust)
+        self.assertIn("command(spi,0x2c,&[]);",rust)
+        self.assertIn("spi.write(DataMode::Quad,0x32,0x003c00,pixels)",rust)
+        self.assertIn("command(&mut spi,0xfe,&[0x00]);",rust)
+        self.assertIn("command(&mut spi,0x58,&[0x00]);",rust)

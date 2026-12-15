@@ -17,7 +17,7 @@ CONFIG_FIELDS = [
     {"key": "rim_px", "label": "Rim thickness (px)", "min": 5, "max": 10},
     {"key": "gap_px", "label": "Segment gap (px)", "min": 0, "max": 12},
     {"key": "rotation", "label": "Display rotation (degrees)", "options": [0, 90, 180, 270]},
-    {"key": "panel", "label": "Display controller (auto or force)", "options": ["auto", "sh8601", "co5300", "force_sh8601", "force_co5300"]},
+    {"key": "panel", "label": "Display controller (auto unless forced)", "options": ["auto", "sh8601", "co5300", "force_sh8601", "force_co5300"]},
 ]
 
 

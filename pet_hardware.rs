@@ -21,7 +21,7 @@ const RIM: u16 = 0x07e0;
 const TAU: f32 = core::f32::consts::TAU;
 
 pub struct Hardware {
-    spi: SpiDma<'static,Blocking>,
+    spi: DisplayBus,
     touch: I2c<'static,Blocking>,
     button: Input<'static>,
     _power: Output<'static>,
@@ -35,26 +35,39 @@ pub struct Hardware {
     co5300: bool,
 }
 fn now() -> u64 { Instant::now().duration_since_epoch().as_millis() }
-fn command(spi: &mut SpiDma<'static,Blocking>, cmd: u8, data: &[u8]) {
-    // Vendor wire format is 02 00 CMD 00 followed by zero or more parameters.
-    // Keep the full header in a nonempty single-lane DMA transaction, including
-    // parameterless commands such as sleep-out and display-on.
-    let mut packet=[0u8;8];
-    packet[..4].copy_from_slice(&[0x02,0,cmd,0]);
-    packet[4..4+data.len()].copy_from_slice(data);
-    spi.half_duplex_write(DataMode::Single, Command::None, Address::None,
-        0,&packet[..4+data.len()]).unwrap_or_else(|e| panic!("LCD command 0x{:02x}: {:?}",cmd,e));
+// Software-controlled CS follows the working CO5300 Rust implementation
+// and the hardware-tested capsule-radar 1.43-inch driver.
+struct DisplayBus {
+    qspi: SpiDma<'static,Blocking>,
+    cs: Output<'static>,
 }
-fn read_register(spi: &mut SpiDma<'static,Blocking>, reg: u8) -> Option<u8> {
-    // Waveshare's reference read: 03 00 REG 00, then sample SIO0.
+impl DisplayBus {
+    fn configure(&mut self, mhz: u32) {
+        self.qspi.apply_config(&SpiConfig::default().with_frequency(Rate::from_mhz(mhz)).with_mode(Mode::_0)).unwrap();
+    }
+    fn write(&mut self, mode: DataMode, opcode: u16, address: u32, data: &[u8]) {
+        self.cs.set_low();
+        let result=self.qspi.half_duplex_write(mode,Command::_8Bit(opcode,DataMode::Single),
+            Address::_24Bit(address,DataMode::Single),0,data);
+        self.cs.set_high();
+        result.unwrap_or_else(|e| panic!("LCD opcode 0x{:02x} addr 0x{:06x}: {:?}",opcode,address,e));
+    }
+}
+fn command(spi: &mut DisplayBus, cmd: u8, data: &[u8]) {
+    spi.write(DataMode::Single,0x02,u32::from(cmd)<<8,data);
+}
+fn read_register(spi: &mut DisplayBus, reg: u8) -> Option<u8> {
     let mut value=[0u8;1];
-    match spi.half_duplex_read(DataMode::Single,Command::_8Bit(0x03,DataMode::Single),
-        Address::_24Bit(u32::from(reg)<<8,DataMode::Single),0,&mut value) {
+    spi.cs.set_low();
+    let result=spi.qspi.half_duplex_read(DataMode::Single,Command::_8Bit(0x03,DataMode::Single),
+        Address::_24Bit(u32::from(reg)<<8,DataMode::Single),0,&mut value);
+    spi.cs.set_high();
+    match result {
         Ok(())=>Some(value[0]),
         Err(e)=>{println!("[pet] LCD register 0x{:02x} read failed: {:?}",reg,e);None}
     }
 }
-fn select_panel(spi: &mut SpiDma<'static,Blocking>, fallback_co5300: bool, force: bool) -> bool {
+fn select_panel(spi: &mut DisplayBus, fallback_co5300: bool, force: bool) -> bool {
     let a=read_register(spi,0xda);
     let b=read_register(spi,0xda);
     let c=read_register(spi,0xda);
@@ -74,18 +87,27 @@ fn select_panel(spi: &mut SpiDma<'static,Blocking>, fallback_co5300: bool, force
         println!("[pet] All-high ID: using vendor CO5300 path; ID alone does not prove communication");
         return true;
     }
-    println!("[pet] LCD ID inconclusive; using configured fallback");
-    fallback_co5300
+    println!("[pet] LCD ID inconclusive; following Waveshare default CO5300 path (force_sh8601 available)");
+    true
 }
-fn strip(spi: &mut SpiDma<'static,Blocking>, y: usize, rows: usize, x_offset:u16, pixels:&[u8]) {
+fn window(spi: &mut DisplayBus, y: usize, rows: usize, x_offset:u16) {
     let x0=x_offset.to_be_bytes();
     let x1=(W as u16-1+x_offset).to_be_bytes();
     let y0=(y as u16).to_be_bytes();
     let y1=((y+rows-1) as u16).to_be_bytes();
     command(spi,0x2a,&[x0[0],x0[1],x1[0],x1[1]]);
     command(spi,0x2b,&[y0[0],y0[1],y1[0],y1[1]]);
-    spi.half_duplex_write(DataMode::Quad,Command::_8Bit(0x32,DataMode::Single),
-        Address::_24Bit(0x002c00,DataMode::Single),0,pixels).unwrap();
+}
+fn strip(spi: &mut DisplayBus, y: usize, rows: usize, co5300:bool, pixels:&[u8]) {
+    window(spi,y,rows,if co5300 {6}else{0});
+    if co5300 {
+        // The working 1.43-inch CO5300 driver issues RAMWR on one line
+        // before transferring pixel data with the memory-continue opcode.
+        command(spi,0x2c,&[]);
+        spi.write(DataMode::Quad,0x32,0x003c00,pixels);
+    } else {
+        spi.write(DataMode::Quad,0x32,0x002c00,pixels);
+    }
 }
 impl Hardware {
     pub fn new(p: Peripherals, c: Config, force_panel: bool) -> Self {
@@ -100,30 +122,45 @@ impl Hardware {
         // esp-hal 1.3 requires checked DMA-aligned references, not raw slices.
         let rx_buf = DmaRxBuf::new(DmaAlignedMut::new(rd).unwrap(), DmaAlignedMut::new(rx).unwrap()).unwrap();
         let tx_buf = DmaTxBuf::new(DmaAlignedMut::new(td).unwrap(), DmaAlignedMut::new(tx).unwrap()).unwrap();
-        let mut spi=Spi::new(p.SPI2,SpiConfig::default().with_frequency(Rate::from_mhz(1)).with_mode(Mode::_0)).unwrap()
-            .with_sck(p.GPIO10).with_cs(p.GPIO9).with_sio0(p.GPIO11).with_sio1(p.GPIO12)
+        let qspi=Spi::new(p.SPI2,SpiConfig::default().with_frequency(Rate::from_mhz(1)).with_mode(Mode::_0)).unwrap()
+            .with_sck(p.GPIO10).with_sio0(p.GPIO11).with_sio1(p.GPIO12)
             .with_sio2(p.GPIO13).with_sio3(p.GPIO14).with_dma(p.DMA_CH0)
             .with_buffers(rx_buf,tx_buf);
-        println!("[pet] QSPI DMA configured at 1 MHz for register probe");
+        let cs=Output::new(p.GPIO9,Level::High,OutputConfig::default());
+        let mut spi=DisplayBus{qspi,cs};
+        println!("[pet] QSPI DMA configured with manual GPIO9 CS at 1 MHz");
         let co5300=select_panel(&mut spi,c.co5300,force_panel);
         println!("[pet] Selected controller: {}",if co5300 {"CO5300"}else{"SH8601"});
         // Reinitialize after the ID transaction; reference reset timing.
         reset.set_low();delay.delay_millis(120);reset.set_high();delay.delay_millis(120);
-        spi.apply_config(&SpiConfig::default().with_frequency(Rate::from_mhz(4)).with_mode(Mode::_0)).unwrap();
-        // Match the vendor driver: MADCTL and RGB565 before sleep-out.
-        command(&mut spi,0x36,&[0x00]);command(&mut spi,0x3a,&[0x55]);
-        command(&mut spi,0x11,&[]);delay.delay_millis(120);
-        println!("[pet] Sleep-out command transmitted");
-        if co5300 {command(&mut spi,0xc4,&[0x80]);command(&mut spi,0x63,&[0xff]);}
-        else {command(&mut spi,0x44,&[0x01,0xd1]);command(&mut spi,0x35,&[0x00]);}
-        command(&mut spi,0x53,&[0x20]);delay.delay_millis(10);
-        command(&mut spi,0x51,&[0x00]);delay.delay_millis(10);
-        command(&mut spi,0x29,&[]);delay.delay_millis(10);
-        command(&mut spi,0x51,&[0xff]);delay.delay_millis(10);
-        println!("[pet] Display-on and maximum brightness commands transmitted");
+        spi.configure(4);
+        if co5300 {
+            // Match the hardware-tested 1.43-inch CO5300 sequence.
+            command(&mut spi,0x11,&[]);delay.delay_millis(120);
+            command(&mut spi,0xfe,&[0x00]);
+            command(&mut spi,0xc4,&[0x80]);
+            command(&mut spi,0x3a,&[0x55]);
+            command(&mut spi,0x53,&[0x20]);
+            command(&mut spi,0x63,&[0xff]);
+            command(&mut spi,0x29,&[]);
+            command(&mut spi,0x51,&[0xd0]);
+            command(&mut spi,0x58,&[0x00]);delay.delay_millis(10);
+            command(&mut spi,0x20,&[]);
+            command(&mut spi,0x36,&[0x00]);
+            println!("[pet] CO5300 vendor-page, RGB565, brightness and display-on sequence transmitted");
+        } else {
+            command(&mut spi,0x36,&[0x00]);command(&mut spi,0x3a,&[0x55]);
+            command(&mut spi,0x11,&[]);delay.delay_millis(120);
+            command(&mut spi,0x44,&[0x01,0xd1]);command(&mut spi,0x35,&[0x00]);
+            command(&mut spi,0x53,&[0x20]);delay.delay_millis(10);
+            command(&mut spi,0x51,&[0x00]);delay.delay_millis(10);
+            command(&mut spi,0x29,&[]);delay.delay_millis(10);
+            command(&mut spi,0x51,&[0xff]);
+            println!("[pet] SH8601 factory display-on sequence transmitted");
+        }
         println!("[pet] Panel status: power mode 0x0A={:02x?}, pixel format 0x0C={:02x?}",read_register(&mut spi,0x0a),read_register(&mut spi,0x0c));
         // Use a conservative pixel clock, with the original QSPI wire format.
-        spi.apply_config(&SpiConfig::default().with_frequency(Rate::from_mhz(20)).with_mode(Mode::_0)).unwrap();
+        spi.configure(40);
         println!("[pet] Startup display test: red, green, blue, white, black; 1000 ms total");
         let mut solid=[0u8;BYTES];
         let cycle_start=now();
@@ -135,7 +172,7 @@ impl Hardware {
             println!("[pet] Sending full-screen {} (RGB565 0x{:04x})",name,color);
             for y in (0..W).step_by(ROWS) {
                 let rows=ROWS.min(W-y);
-                strip(&mut spi,y,rows,if co5300 {6}else{0},&solid[..rows*W*2]);
+                strip(&mut spi,y,rows,co5300,&solid[..rows*W*2]);
             }
             // Include the SPI transfer time in each 200 ms slot; never add
             // a fixed hold on top of the transfer or accumulate timing drift.
@@ -194,7 +231,7 @@ impl Hardware {
                     pixels[offset]=color[0];pixels[offset+1]=color[1];
                 }
             }
-            strip(&mut self.spi,y,rows,if self.co5300 {6}else{0},&pixels[..rows*W*2]);
+            strip(&mut self.spi,y,rows,self.co5300,&pixels[..rows*W*2]);
         }
         self.last=Some(self.frame);
     }
