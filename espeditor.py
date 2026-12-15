@@ -194,9 +194,12 @@ import native
 import flow
 import rust_setup
 import git_update
+import device_read
 
 urlpatterns = [path("", flow.index),
                path("api/update/info/", git_update.info),
+               path("api/read/", device_read.read),
+               path("api/read/backup/<str:backup_id>/", device_read.download),
                path("api/update/", git_update.update),
                path("api/flow/catalog/", flow.catalog),
                path("api/flow/operation/", flow.operation),

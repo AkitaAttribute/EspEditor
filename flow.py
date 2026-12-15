@@ -6,6 +6,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 from flow_compiler import compile_flow, SAMPLE, KINDS, DEFAULTS
 import native
+from flow_metadata import embed
 
 
 @ensure_csrf_cookie
@@ -29,7 +30,7 @@ def operation(request):
         action = data.get("action")
         if action not in ("validate", "generate", "build", "flash"):
             raise ValueError("Unknown flow action.")
-        rust = compile_flow(data.get("flow"))
+        rust = embed(compile_flow(data.get("flow")), data.get("flow"))
         if action in ("validate", "generate"):
             return JsonResponse({"rust": rust, "output": "Flow validated. Rust generated."})
         if not LOCK.acquire(blocking=False):

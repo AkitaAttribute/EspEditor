@@ -8,7 +8,7 @@ dialog{background:#222936;color:inherit;border:1px solid #49566b;border-radius:9
 </style></head><body>
 <header><b>ESPeditor</b><details id="advanced-tools"><summary>Advanced tools</summary><a href="/native/">Source code editor</a> <a href="/micropython/">MicroPython file editor</a></details><small id="revision">Version —</small><button id="git-update">Update from Git</button><span id="status">Loading workspace</span></header>
 <div class="toolbar"><input id="program-name" aria-label="Program name"><button id="new">New</button><button id="example">Counter example</button><button id="open">Open JSON</button><input type="file" id="file" accept=".json,application/json" hidden><button id="save">Save JSON</button><button id="validate">Validate</button><button id="generate">Generate Rust</button><button id="build">Build</button><label>Port <select id="port" aria-label="Port"></select></label><button id="scan">Refresh ports</button><button id="toolchain">Check Rust setup</button><button id="install-rust">Install Rust setup</button></div>
-<div class="toolbar" id="firmware-toolbar"><b>Firmware</b><select id="firmware-choice" aria-label="Firmware to flash"><option value="flow">Current flow (native Rust)</option></select><button id="download-firmware">Download firmware</button><button id="flash">Flash selected firmware</button><small id="firmware-hint">Builds and flashes the current flow.</small></div>
+<div class="toolbar" id="firmware-toolbar"><b>Firmware</b><select id="firmware-choice" aria-label="Firmware to flash"><option value="flow">Current flow (native Rust)</option></select><button id="download-firmware">Download firmware</button><button id="flash">Flash selected firmware</button><button id="read-device">Read from Device</button><small id="firmware-hint">Builds and flashes the current flow.</small></div>
 <div class="tabs"><button data-tab="graph" class="active">Flow editor</button><button data-tab="json">JSON</button><button data-tab="rust">Generated Rust</button><small>Drag nodes. Select a node to edit its properties and outgoing connections.</small></div>
 <div id="graph-pane" class="workspace">
 <aside><h3>Node palette</h3><div id="palette"></div><p class="hint">Loops use a connection back to a prior node. Decisions have True and False outputs.</p><h3>Variables</h3><textarea id="variables" aria-label="Variable declarations"></textarea><button id="apply-vars">Apply variables</button><p class="hint">Declare variables as JSON objects with name, type (i32, bool, string), and initial value.</p></aside>
@@ -24,6 +24,11 @@ dialog{background:#222936;color:inherit;border:1px solid #49566b;border-radius:9
 <label>Baud rate <select id="firmware-baud"><option>460800</option><option>115200</option><option>921600</option></select></label>
 <label><input type="checkbox" id="firmware-erase"> Erase entire flash first</label>
 <div class="toolbar"><button id="confirm-firmware">Flash now</button><button id="cancel-firmware">Cancel</button></div></dialog>
+<dialog id="read-dialog"><h2>Read from Device</h2><p>Target: <b id="read-port"></b>. Reading does not erase or write flash, but can interrupt or reset the running program.</p>
+<label>Read mode <select id="read-mode"><option value="backup">Full firmware backup / recover flow</option><option value="source">MicroPython source files</option></select></label>
+<div id="read-backup"><p>Reads all detected flash memory. Native binaries cannot be converted back to original source; compatible ESPeditor builds include recoverable flow JSON.</p><label>Baud rate <select id="read-baud"><option>460800</option><option>115200</option><option>921600</option></select></label><button id="read-flash">Read full flash</button><a id="backup-download" hidden>Download backup (.bin)</a><p id="backup-info"></p><div id="recovered-flows"></div></div>
+<div id="read-source" hidden><p>Requires MicroPython with a working serial REPL. Select a text file to preview and download it.</p><b id="source-folder">/</b> <button id="source-up">Parent</button> <button id="source-list">List files</button><div id="source-files"></div><textarea id="source-preview" readonly aria-label="Recovered source" style="width:100%;height:160px"></textarea><button id="source-download">Download selected file</button></div>
+<p id="read-message" aria-live="polite"></p><button id="read-close">Close</button></dialog>
 <script>
 const $=id=>document.getElementById(id);
 const key='espeditor-flow-v1', clone=x=>JSON.parse(JSON.stringify(x));
@@ -46,6 +51,7 @@ function controls(){
  $('serial').disabled=busy||setupRunning||updateRestarting||!$('port').value;
  $('toolchain').disabled=busy||setupRunning||updateRestarting;
  $('git-update').disabled=busy||setupRunning||updateRestarting;
+ $('read-device').disabled=busy||setupRunning||updateRestarting||!$('port').value;
  $('status').textContent=updateRestarting?'Restarting ESPeditor…':setupRunning?'Installing Rust…':busy?'Working…':ready?'Rust ready':'Rust setup required';
 }
 async function task(fn){if(busy||updateRestarting)return;busy=true;controls();try{await fn();}catch(e){log('Error: '+e.message);}finally{busy=false;controls();}}
@@ -204,6 +210,51 @@ $('install-rust').onclick=async()=>{
  try{await request('/api/native/setup/',{});await pollSetup();}
  catch(e){setupRunning=false;controls();log('Error: '+e.message);}
 };
+let sourceFolder='/',sourceFile=null,sourceText='';
+const readDlg=$('read-dialog');
+$('read-device').onclick=()=>{if(busy||setupRunning||updateRestarting)return;$('read-port').textContent=$('port').value;$('read-message').textContent='';readDlg.showModal();};
+$('read-close').onclick=()=>{if(!busy)readDlg.close();};
+readDlg.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+$('read-mode').onchange=()=>{$('read-backup').hidden=$('read-mode').value!=='backup';$('read-source').hidden=$('read-mode').value!=='source';};
+async function readTask(fn){
+ if(busy||setupRunning||updateRestarting)return;
+ busy=true;controls();$('read-message').textContent='Reading device…';
+ try{await fn();}catch(e){$('read-message').textContent='Error: '+e.message;log('Error: '+e.message);}
+ finally{busy=false;controls();}
+}
+$('read-flash').onclick=()=>readTask(async()=>{
+ $('backup-download').hidden=true;$('backup-info').textContent='';$('recovered-flows').replaceChildren();
+ const d=await request('/api/read/',{action:'backup',port:$('port').value,baud:Number($('read-baud').value)});
+ const link=$('backup-download');link.href='/api/read/backup/'+d.id+'/';link.download=d.filename;link.hidden=false;
+ $('backup-info').textContent='Saved locally in .backups: '+d.size.toLocaleString()+' bytes. SHA-256: '+d.sha256;
+ $('read-message').textContent=d.flows.length?'Recoverable ESPeditor flow found.':'Backup complete. No embedded ESPeditor flow found.';
+ log(d.output+'\n'+$('read-message').textContent);
+ for(const candidate of d.flows){
+  const name=candidate.flow.program?.name||'Recovered flow';
+  const row=element('p',name+' — flash offset 0x'+candidate.offset.toString(16)+' ');
+  row.append(button('Save JSON',()=>download('recovered.espflow.json',JSON.stringify(candidate.flow,null,2),'application/json')));
+  row.append(button('Open in editor',()=>{try{guard();if(!confirm('Replace current workspace with this recovered flow?'))return;replace(candidate.flow);showTab('graph');readDlg.close();log('Recovered flow opened.');}catch(e){$('read-message').textContent=e.message;}}));
+  $('recovered-flows').append(row);
+ }
+ if(d.flows.length>1)$('read-message').textContent+=' Multiple firmware records found; select the intended project.';
+ await scan();
+});
+async function sourceList(folder){
+ const d=await request('/api/read/',{action:'list',port:$('port').value,path:folder});
+ sourceFolder=folder;$('source-folder').textContent=folder;$('source-files').replaceChildren();
+ for(const f of d.files){
+  const path=(folder==='/'?'':folder)+'/'+f.name;
+  $('source-files').append(button((f.directory?'[Folder] ':'')+f.name,()=>readTask(async()=>{
+   if(f.directory){await sourceList(path);return;}
+   const result=await request('/api/read/',{action:'file',port:$('port').value,path});
+   sourceFile=result.path;sourceText=result.text;$('source-preview').value=sourceText;$('read-message').textContent='Read '+path;
+  })));
+ }
+ $('read-message').textContent='Listed '+folder;
+}
+$('source-list').onclick=()=>readTask(()=>sourceList(sourceFolder));
+$('source-up').onclick=()=>readTask(()=>sourceList(sourceFolder.split('/').slice(0,-1).join('/')||'/'));
+$('source-download').onclick=()=>{if(sourceFile)download(sourceFile.split('/').pop(),sourceText,'text/plain');else $('read-message').textContent='Select a file first.';};
 async function updateInfo(){
  const d=await request('/api/update/info/');$('revision').textContent=d.revision?'Version '+d.revision.slice(0,8):'Version unavailable';return d;
 }

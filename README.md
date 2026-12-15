@@ -150,3 +150,21 @@ changed Python requirements if needed, and the existing browser tab reloads
 after the new server is ready. Browser drafts, .venv, .native, and .firmware
 are preserved. If launched directly via manage.py, restart manually after
 updating. The updater requires an existing Git clone with Git on PATH.
+
+
+### Read from Device
+
+The main toolbar includes Read from Device. Full backup uses esptool read_flash
+0 ALL to read the detected flash without writing or erasing it. It may reset
+the board. Backups are saved under .backups and offered as .bin downloads,
+with size and SHA-256 shown. Flash security settings may prohibit readback.
+A conventional unencrypted full backup can be restored to the same device
+using Custom local .bin at offset 0x0; do not assume cross-device compatibility.
+MicroPython source mode browses and downloads UTF-8 files through its serial REPL.
+
+New flow builds embed checksummed JSON in their firmware. Readback scans for
+valid embedded records and offers to export JSON or open the project. Old,
+factory, Arduino, or arbitrary Rust firmware cannot be reconstructed into
+original source or a flow. Multiple records may be present in flash, including
+stale OTA images; the UI does not assume which is active. Source metadata
+increases firmware size and is readable by anyone able to read the flash.

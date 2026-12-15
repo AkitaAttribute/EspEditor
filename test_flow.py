@@ -64,5 +64,6 @@ class FlowTests(SimpleTestCase):
     def test_flash(self,ports,build,command):
         r = self.client.post("/api/flow/operation/",{"action":"flash","port":"COM5","flow":SAMPLE,"confirm":True},content_type="application/json")
         self.assertEqual(r.status_code,200)
-        build.assert_called_once_with(compile_flow(SAMPLE))
+        from flow_metadata import embed
+        build.assert_called_once_with(embed(compile_flow(SAMPLE), SAMPLE))
         self.assertIn("COM5",command.call_args.args[0])

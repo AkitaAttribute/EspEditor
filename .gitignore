@@ -4,3 +4,4 @@ __pycache__/
 .firmware/
 .native/
 .update/
+.backups/
