@@ -17,10 +17,11 @@ section{display:flex;flex-direction:column;min-width:0;min-height:0}
 #console{height:24vh;min-height:90px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:.8rem;background:#101216;font:13px/1.5 Consolas,monospace}
 #command{flex:1;min-width:100px}#status{margin-left:auto;color:#b5c1d0}#folder{overflow-wrap:anywhere}small{color:#aab4c1}
 @media(max-width:600px){main{grid-template-columns:120px 1fr}aside{padding:.3rem}header{padding:.4rem}}
+dialog{background:#232831;color:inherit;border:1px solid #4b5565;border-radius:8px;width:min(680px,95vw);max-height:90vh;overflow:auto}dialog::backdrop{background:#0009}dialog label{display:block;margin:.7rem 0}dialog p{line-height:1.45}dialog select,dialog input[type=file]{max-width:100%}dialog a{color:#9ac8ff}#flashlog{white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto;background:#101216;padding:.7rem}#firmware-desc{min-height:3rem}
 </style>
 </head>
 <body>
-<header><strong>ESPeditor</strong><select id="port" aria-label="Serial port"></select><button id="scan">Refresh ports</button><button id="connect">Connect</button><button id="disconnect">Disconnect</button><span id="status">Not connected</span></header>
+<header><strong>ESPeditor</strong><select id="port" aria-label="Serial port"></select><button id="scan">Refresh ports</button><button id="connect">Connect</button><button id="disconnect">Disconnect</button><button id="firmware">Firmware</button><span id="status">Not connected</span></header>
 <main>
 <aside><div class="bar" style="padding:0;background:none;border:0"><b>Device files</b></div>
 <p id="folder">/</p><button id="up">Parent folder</button><button id="refresh">Refresh files</button><button id="new">New file</button><button id="mkdir">New folder</button><div id="files"></div></aside>
@@ -31,6 +32,19 @@ section{display:flex;flex-direction:column;min-width:0;min-height:0}
 <div class="bar"><input id="command" placeholder="MicroPython command, e.g. print(123)" aria-label="MicroPython command"><button id="execute">Execute</button></div>
 </section>
 </main>
+<dialog id="fw-dialog">
+<h2>ESP32-S3 Firmware</h2>
+<p>Flash directly over USB, even when MicroPython is not installed. Flashing can replace firmware and erase saved files. Back up important data first.</p>
+<label>Firmware <select id="fw-choice"></select></label>
+<p id="firmware-desc"></p><a id="fw-source" target="_blank" rel="noopener noreferrer">Official source</a>
+<div id="fw-custom" hidden><label>Binary image <input type="file" id="fw-file" accept=".bin"></label><label>Flash address <input id="fw-address" value="0x0"></label><small>Use a merged image at 0x0, or an application image at its documented partition offset.</small></div>
+<label id="fw-model-row" hidden><input type="checkbox" id="fw-model"> My board is the standard 1.43 / 1.43-B, not 1.43C.</label>
+<label>Flashing baud <select id="fw-baud"><option>460800</option><option>115200</option><option>921600</option></select></label>
+<label><input id="fw-erase" type="checkbox" checked> Erase entire flash before writing (recommended for changing firmware)</label>
+<p>Target: <b id="fw-port"></b>. If automatic download mode fails, hold BOOT, tap RESET, release BOOT, and refresh ports.</p>
+<div class="bar"><button id="fw-download">Download</button><button id="fw-flash">Flash firmware</button><button id="fw-close">Close</button></div>
+<pre id="flashlog" aria-live="polite"></pre>
+</dialog>
 <script>
 const $ = id => document.getElementById(id);
 let connected = null, folder = '/', dirty = false, busy = false;
@@ -102,6 +116,67 @@ $('editor').oninput=$('filename').oninput=()=>mark(true);
 $('editor').onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();const t=e.target;t.setRangeText('    ',t.selectionStart,t.selectionEnd,'end');mark(true);}};
 window.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();$('save').click();}});
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+let catalogItems=[];
+const dlg=$('fw-dialog');
+function firmwareSelection(){
+  const key=$('fw-choice').value, item=catalogItems.find(x=>x.id===key);
+  $('firmware-desc').textContent=item?item.description+(item.cached?' (Downloaded)':''):'Upload a compatible ESP32-S3 binary.';
+  $('fw-source').hidden=!item;
+  if(item)$('fw-source').href=item.source;
+  $('fw-custom').hidden=key!=='custom';
+  $('fw-model-row').hidden=key!=='waveshare-factory';
+  $('fw-model').checked=false;
+  $('fw-erase').checked=item?item.erase:false;
+  $('fw-download').disabled=!item;
+}
+async function firmwareCatalog(){
+  const response=await fetch('/api/firmware/');
+  if(!response.ok)throw Error('Could not load firmware catalog.');
+  catalogItems=(await response.json()).firmwares;
+  const previous=$('fw-choice').value;
+  $('fw-choice').replaceChildren();
+  for(const item of [...catalogItems,{id:'custom',name:'Custom local .bin'}]){
+    const option=document.createElement('option');option.value=item.id;option.textContent=item.name;$('fw-choice').append(option);
+  }
+  if([...$('fw-choice').options].some(x=>x.value===previous))$('fw-choice').value=previous;
+  firmwareSelection();
+}
+$('firmware').onclick=()=>task(async()=>{
+  await firmwareCatalog();$('fw-port').textContent=$('port').value||'No port selected';
+  $('flashlog').textContent='';dlg.showModal();
+});
+$('fw-choice').onchange=firmwareSelection;
+$('fw-close').onclick=()=>{if(!busy)dlg.close();};
+dlg.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+async function firmwareAction(action){
+  if(busy)return;
+  const key=$('fw-choice').value, port=$('port').value;
+  if(action==='flash'){
+    if(!port){$('flashlog').textContent='Select a COM port first.';return;}
+    if(key==='waveshare-factory'&&!$('fw-model').checked){$('flashlog').textContent='Confirm your exact board model.';return;}
+    if(key==='custom'&&!$('fw-file').files[0]){$('flashlog').textContent='Choose a binary file.';return;}
+    if(!discard())return;
+    if(!confirm('Flash '+$('fw-choice').selectedOptions[0].textContent+' to '+port+'? This replaces firmware and may erase all device data.'))return;
+    connected=null;$('files').replaceChildren();$('editor').value='';mark(false);
+  }
+  const form=new FormData();
+  for(const [k,v] of Object.entries({action,firmware:key,port,baud:$('fw-baud').value,erase:$('fw-erase').checked?'yes':'no',model:$('fw-model').checked?'1.43':'',address:$('fw-address').value,confirm:action==='flash'?'yes':''}))form.append(k,v);
+  if(key==='custom'&&$('fw-file').files[0])form.append('image',$('fw-file').files[0]);
+  busy=true;controls();$('firmware').disabled=true;
+  const fields=[...dlg.querySelectorAll('button,input,select')];fields.forEach(x=>x.disabled=true);
+  $('flashlog').textContent=action==='flash'?'Flashing. Keep USB connected. Output will appear when complete.':'Downloading firmware...';
+  try{
+    const response=await fetch('/api/firmware/operation/',{method:'POST',headers:{'X-CSRFToken':csrf()},body:form});
+    const data=await response.json();if(!response.ok)throw Error(data.error||response.statusText);
+    $('flashlog').textContent=data.output+(action==='flash'?'\nFlash completed. Refresh ports and reconnect if using MicroPython.':'');
+    log(data.output);
+    if(action==='flash')await scan();
+    else {const item=catalogItems.find(x=>x.id===key);if(item)item.cached=true;$('firmware-desc').textContent=item.description+' (Downloaded)';}
+  }catch(e){$('flashlog').textContent='Error: '+e.message;log('Error: '+e.message);}
+  finally{fields.forEach(x=>x.disabled=false);$('fw-download').disabled=key==='custom';busy=false;controls();$('firmware').disabled=false;$('fw-port').textContent=$('port').value||'No port selected';}
+}
+$('fw-download').onclick=()=>firmwareAction('download');
+$('fw-flash').onclick=()=>firmwareAction('flash');
 controls();task(scan);
 </script>
 </body></html>

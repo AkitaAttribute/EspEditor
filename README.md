@@ -5,31 +5,28 @@ Runs on the computer physically connected to the board. No database, Node.js, or
 
 ## Windows setup
 
-Install Python 3.10+ and Git, then in PowerShell:
+Double-click `start.bat` in the repository folder. It creates the virtual
+environment, installs dependencies on first run or when requirements change,
+starts Django, and opens your browser. If Python is missing, it attempts to
+install Python 3.12 through winget. No manual PowerShell commands are needed.
 
-```powershell
-git clone https://github.com/AkitaAttribute/EspEditor.git
-cd EspEditor
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000 --noreload
-```
-
-Open http://127.0.0.1:8000, select COM5 (or the detected port), and click Connect.
-Close Thonny, Arduino serial monitor, and other programs that have the port open.
+Select COM5 or your detected port. Close other programs using the port.
 
 ## Firmware
 
-The board must already run MicroPython with a serial REPL accessible over USB.
-The stock Waveshare AMOLED demo is not necessarily MicroPython. A COM port does not
-prove MicroPython is installed. If Connect fails, try Read serial or check with
-`python -m mpremote connect COM5 exec "import sys; print(sys.implementation)"`
-using the virtual environment's Python.
+Click **Firmware** before connecting to MicroPython. Choose an official
+firmware, optionally download it first, and click Flash firmware. The two
+MicroPython octal-PSRAM releases support Python editing; the standard Waveshare
+1.43/1.43-B factory image restores the original demo. Do not use that factory
+image on a 1.43C. Custom ESP32-S3 .bin images are also supported with a configurable
+offset. Catalog images use offset 0x0. Flashing replaces firmware and may erase
+files. Back up important data; the generic MicroPython builds do not include the
+Waveshare screen/touch drivers automatically. If automatic bootloader entry fails,
+hold BOOT, tap RESET, release BOOT, refresh ports and retry at 115200 baud.
 
-See https://micropython.org/download/ESP32_GENERIC_S3/ and the documentation for
-your exact Waveshare board. Back up factory firmware before changing it and verify
-flash/PSRAM configuration. Generic MicroPython does not include the Waveshare
-display/touch drivers automatically. ESPeditor never flashes firmware.
+Flash output appears after completion; no live progress stream. Firmware files
+are cached locally under .firmware. After flashing, refresh ports and connect
+only if the installed firmware supports the MicroPython REPL.
 
 ## Features
 

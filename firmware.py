@@ -1,0 +1,157 @@
+"""Firmware catalog and ESP32-S3 flashing; no MicroPython REPL needed."""
+import os
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+
+from django.http import JsonResponse
+from django.views.decorators.http import require_GET, require_POST
+
+BASE = Path(__file__).resolve().parent / ".firmware"
+LIMIT = 32 * 1024 * 1024
+CATALOG = {
+    "micropython": {
+        "name": "MicroPython 1.29.0 (Octal PSRAM)",
+        "description": "Recommended for Python editing on ESP32-S3 with octal PSRAM. Display drivers are not bundled.",
+        "url": "https://micropython.org/resources/firmware/ESP32_GENERIC_S3-SPIRAM_OCT-20260824-v1.29.0.bin",
+        "source": "https://micropython.org/download/ESP32_GENERIC_S3/",
+        "erase": True,
+    },
+    "micropython-previous": {
+        "name": "MicroPython 1.28.0 (Octal PSRAM)",
+        "description": "Previous stable Python firmware, useful for compatibility testing.",
+        "url": "https://micropython.org/resources/firmware/ESP32_GENERIC_S3-SPIRAM_OCT-20260406-v1.28.0.bin",
+        "source": "https://micropython.org/download/ESP32_GENERIC_S3/",
+        "erase": True,
+    },
+    "waveshare-factory": {
+        "name": "Waveshare 1.43 / 1.43-B factory demo",
+        "description": "Original display and touch demo. Only for standard 1.43 / 1.43-B, NOT 1.43C. Not MicroPython.",
+        "url": "https://raw.githubusercontent.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.43/main/firmware/ESP32-S3-Touch-AMOLED-1.43_FactoryOnly_20250305.bin",
+        "source": "https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.43/tree/main/firmware",
+        "erase": True,
+    },
+}
+
+
+def validate_image(filename):
+    with open(filename, "rb") as stream:
+        header = stream.read(24)
+    if len(header) != 24 or header[0] != 0xE9:
+        raise ValueError("Expected a raw or merged ESP boot image (.bin). ZIP, UF2 and HTML are not supported.")
+    if int.from_bytes(header[12:14], "little") != 9:
+        raise ValueError("This image is not for ESP32-S3.")
+
+
+def copy_limited(chunks, destination):
+    size = 0
+    with open(destination, "wb") as stream:
+        for chunk in chunks:
+            size += len(chunk)
+            if size > LIMIT:
+                raise ValueError("Firmware exceeds 32 MiB.")
+            stream.write(chunk)
+    validate_image(destination)
+
+
+def download(key):
+    item = CATALOG[key]
+    BASE.mkdir(exist_ok=True)
+    destination = BASE / (key + ".bin")
+    if destination.exists():
+        validate_image(destination)
+        return destination
+    fd, tmp = tempfile.mkstemp(dir=BASE, suffix=".part")
+    os.close(fd)
+    try:
+        request = urllib.request.Request(item["url"], headers={"User-Agent": "ESPeditor/1.0"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            copy_limited(iter(lambda: response.read(65536), b""), tmp)
+        os.replace(tmp, destination)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    return destination
+
+
+def run_tool(args, timeout=240):
+    from espeditor import DeviceError
+    try:
+        result = subprocess.run([sys.executable, "-m", "esptool", *args],
+                                capture_output=True, encoding="utf-8", errors="replace",
+                                timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise DeviceError("Flashing timed out. Re-enter download mode and retry.") from exc
+    output = (result.stdout + "\n" + result.stderr).strip()
+    if result.returncode:
+        raise DeviceError(output or "esptool failed.")
+    return output
+
+
+def flash(port, filename, address, baud, erase):
+    validate_image(filename)
+    # esptool checks image compatibility and verifies the write. Do not use --force.
+    args = ["--chip", "esp32s3", "--port", port, "--baud", str(baud), "write_flash"]
+    if erase:
+        args.append("--erase-all")
+    args += ["--flash_size", "detect", hex(address), str(filename)]
+    return run_tool(args)
+
+
+@require_GET
+def catalog(request):
+    return JsonResponse({"firmwares": [
+        {"id": key, **item, "cached": (BASE / (key + ".bin")).is_file()}
+        for key, item in CATALOG.items()
+    ]})
+
+
+@require_POST
+def operation(request):
+    from espeditor import LOCK, device_port, DeviceError
+    if not LOCK.acquire(blocking=False):
+        return JsonResponse({"error": "Device is busy."}, status=409)
+    try:
+        data = request.POST
+        action = data.get("action")
+        key = data.get("firmware")
+        if action not in ("download", "flash"):
+            raise ValueError("Unknown firmware action.")
+        if action == "download":
+            if key not in CATALOG:
+                raise ValueError("Select catalog firmware.")
+            download(key)
+            return JsonResponse({"output": "Firmware downloaded to local cache.", "cached": True})
+        port = device_port(data.get("port"))
+        if data.get("confirm") != "yes":
+            raise ValueError("Confirm the flash operation.")
+        baud = int(data.get("baud", "460800"))
+        if baud not in (115200, 460800, 921600):
+            raise ValueError("Unsupported flashing baud.")
+        erase = data.get("erase") == "yes"
+        if key in CATALOG:
+            if key == "waveshare-factory" and data.get("model") != "1.43":
+                raise ValueError("Confirm the standard 1.43 / 1.43-B model, not 1.43C.")
+            filename = download(key)
+            output = flash(port, filename, 0, baud, erase)
+        elif key == "custom":
+            upload = request.FILES.get("image")
+            if not upload or not upload.name.lower().endswith(".bin") or upload.size > LIMIT:
+                raise ValueError("Choose a .bin file up to 32 MiB.")
+            address = int(data.get("address", "0x0"), 0)
+            if not 0 <= address < LIMIT or address % 4096:
+                raise ValueError("Address must be a nonnegative 4 KiB-aligned flash offset.")
+            with tempfile.TemporaryDirectory() as folder:
+                filename = Path(folder) / "firmware.bin"
+                copy_limited(upload.chunks(), filename)
+                output = flash(port, filename, address, baud, erase)
+        else:
+            raise ValueError("Select firmware.")
+        return JsonResponse({"output": output})
+    except (ValueError, TypeError) as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except (OSError, DeviceError) as exc:
+        return JsonResponse({"error": str(exc)}, status=502)
+    finally:
+        LOCK.release()

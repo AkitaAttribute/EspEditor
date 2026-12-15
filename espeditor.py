@@ -189,5 +189,9 @@ def operation(request):
         return JsonResponse({"error": str(exc)}, status=502)
 
 
-urlpatterns = [path("", index), path("api/ports/", ports),
+import firmware
+
+urlpatterns = [path("api/firmware/", firmware.catalog),
+               path("api/firmware/operation/", firmware.operation),
+               path("", index), path("api/ports/", ports),
                path("api/device/", operation)]
