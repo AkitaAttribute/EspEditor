@@ -3,7 +3,7 @@
 // No external images or framebuffer allocation.
 use esp_hal::{
     Blocking, delay::Delay,
-    dma::{DmaRxBuf,DmaTxBuf}, dma_buffers,
+    dma::{aligned::DmaAlignedMut,DmaRxBuf,DmaTxBuf}, dma_buffers,
     gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull},
     i2c::master::{I2c,Config as I2cConfig},
     peripherals::Peripherals,
@@ -54,10 +54,13 @@ impl Hardware {
         delay.delay_millis(20);
         reset.set_low();delay.delay_millis(20);reset.set_high();delay.delay_millis(120);
         let (rx,rd,tx,td)=dma_buffers!(64,BYTES);
+        // esp-hal 1.3 requires checked DMA-aligned references, not raw slices.
+        let rx_buf = DmaRxBuf::new(DmaAlignedMut::new(rd).unwrap(), DmaAlignedMut::new(rx).unwrap()).unwrap();
+        let tx_buf = DmaTxBuf::new(DmaAlignedMut::new(td).unwrap(), DmaAlignedMut::new(tx).unwrap()).unwrap();
         let mut spi=Spi::new(p.SPI2,SpiConfig::default().with_frequency(Rate::from_mhz(20)).with_mode(Mode::_0)).unwrap()
             .with_sck(p.GPIO10).with_cs(p.GPIO9).with_sio0(p.GPIO11).with_sio1(p.GPIO12)
             .with_sio2(p.GPIO13).with_sio3(p.GPIO14).with_dma(p.DMA_CH0)
-            .with_buffers(DmaRxBuf::new(rd,rx).unwrap(),DmaTxBuf::new(td,tx).unwrap());
+            .with_buffers(rx_buf,tx_buf);
         command(&mut spi,0x11,&[]);delay.delay_millis(120);
         command(&mut spi,0x36,&[0x00]);command(&mut spi,0x3a,&[0x55]);
         if c.co5300 {command(&mut spi,0xc4,&[0x80]);command(&mut spi,0x63,&[0xff]);}

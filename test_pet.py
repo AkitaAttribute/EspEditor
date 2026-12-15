@@ -44,3 +44,9 @@ class PetTests(SimpleTestCase):
         invalid["edges"].append({"from":"config","to":"time","port":"next"})
         with self.assertRaises(CompileError): compile_flow(invalid)
         self.assertContains(self.client.get("/"),"Apply configuration")
+
+    def test_dma_alignment_api(self):
+        rust = compile_flow(SAMPLE)
+        for buffer in ("rd", "rx", "td", "tx"):
+            self.assertIn("DmaAlignedMut::new(" + buffer + ").unwrap()", rust)
+        self.assertIn(".with_buffers(rx_buf,tx_buf)", rust)
