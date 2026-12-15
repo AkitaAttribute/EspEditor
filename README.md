@@ -168,3 +168,20 @@ factory, Arduino, or arbitrary Rust firmware cannot be reconstructed into
 original source or a flow. Multiple records may be present in flash, including
 stale OTA images; the UI does not assume which is active. Source metadata
 increases firmware size and is readable by anyone able to read the flash.
+
+
+### Automatic Git installation
+
+On Windows, start.bat automatically finds Git (including installations outside
+PATH) or downloads a checksum-verified official MinGit distribution into
+.update/git. No administrator access or global PATH modification is required.
+Update from Git also installs Git on demand if it is absent. ZIP downloads
+can be adopted into a real Git checkout: existing application files that
+would be replaced are backed up to .update/zip-backup-*.zip after confirmation.
+Unrelated local files and installed dependencies are untouched. Files absent
+from the latest repository remain as untracked files rather than being deleted.
+
+For older installations that cannot update yet, download git_tools.py from
+the repository and run it with --root pointing to your ESPeditor folder and
+--bootstrap. It is a standalone Python script that installs Git and updates
+the application before you next launch start.bat.

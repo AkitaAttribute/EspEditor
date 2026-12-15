@@ -53,6 +53,12 @@ def stop_server(server):
 
 
 def main():
+    if os.name == "nt":
+        from git_tools import ensure_git, GitError
+        try:
+            ensure_git(ROOT)
+        except (GitError, OSError, ValueError) as exc:
+            print("Git setup could not complete; Update from Git can retry: " + str(exc), flush=True)
     token = uuid.uuid4().hex
     env = os.environ.copy()
     env["ESPEDITOR_RESTART_TOKEN"] = token

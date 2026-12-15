@@ -7,6 +7,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from git_tools import find_git, ensure_git, adopt_zip, GitError
+
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
@@ -29,9 +31,9 @@ class UpdateError(Exception):
 
 
 def git(root, *args, timeout=90):
-    executable = shutil.which("git")
+    executable = find_git(root)
     if not executable:
-        raise UpdateError("Git is not installed or is not on PATH. Install Git for Windows and restart ESPeditor.")
+        raise UpdateError("Git is unavailable. Click Update from Git to install it automatically.")
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GCM_INTERACTIVE"] = "Never"
@@ -65,6 +67,9 @@ def inspect_repo(root, verify_origin=True):
 
 
 def update_repo(root, backup=False, verify_origin=True):
+    executable = ensure_git(root)
+    if not (root / '.git').exists():
+        return adopt_zip(root, executable, backup=backup)
     before = inspect_repo(root, verify_origin)
     git(root, "fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main")
     target = git(root, "rev-parse", "refs/remotes/origin/main")
@@ -82,7 +87,7 @@ def update_repo(root, backup=False, verify_origin=True):
     saved = None
     if dirty:
         label = "ESPeditor updater backup " + datetime.now(timezone.utc).isoformat()
-        git(root, "stash", "push", "--message", label)
+        git(root, "-c", "user.name=ESPeditor", "-c", "user.email=espeditor@localhost", "stash", "push", "--message", label)
         saved = git(root, "rev-parse", "refs/stash")
         if git(root, "status", "--porcelain=v1", "--untracked-files=no"):
             raise UpdateError("Some tracked files remain modified; update stopped. Backup stash: " + saved)
@@ -138,7 +143,7 @@ def update(request):
         if result["changed"] and not result["restart"]:
             result["output"] += "\nRestart ESPeditor to load the new version."
         return JsonResponse(result)
-    except (UpdateError, OSError, ValueError) as exc:
+    except (UpdateError, GitError, OSError, ValueError) as exc:
         return JsonResponse({"error": str(exc)}, status=409)
     finally:
         LOCK.release()

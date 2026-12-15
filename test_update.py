@@ -92,3 +92,36 @@ class UpdateTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         updater.assert_called_once_with(git_update.ROOT, backup=False)
         self.assertFalse(response.json()["restart"])
+
+
+    def test_zip_adoption(self):
+        from git_tools import adopt_zip, ensure_git
+        import zipfile
+        with tempfile.TemporaryDirectory() as directory:
+            origin, _ = self.make_repos(Path(directory))
+            root = Path(directory) / "zip"
+            root.mkdir()
+            (root / "app.txt").write_text("old local file")
+            (root / "project.espflow.json").write_text("my flow")
+            executable = ensure_git(root)
+            result = adopt_zip(root, executable, origin=str(origin))
+            self.assertTrue(result["needs_backup"])
+            self.assertFalse((root / ".git").exists())
+            self.assertEqual((root / "app.txt").read_text(), "old local file")
+            result = adopt_zip(root, executable, backup=True, origin=str(origin))
+            self.assertTrue(result["changed"])
+            self.assertEqual((root / "app.txt").read_text(), "v1")
+            self.assertEqual((root / "project.espflow.json").read_text(), "my flow")
+            self.assertEqual(self.run_git(root, "branch", "--show-current"), "main")
+            with zipfile.ZipFile(result["backup"]) as archive:
+                self.assertEqual(archive.read("app.txt"), b"old local file")
+
+    @patch("git_tools.shutil.which", return_value=None)
+    def test_portable_git_discovery(self, which):
+        from git_tools import find_git
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            exe = root / ".update" / "git" / "cmd" / "git.exe"
+            exe.parent.mkdir(parents=True)
+            exe.touch()
+            self.assertEqual(find_git(root), str(exe.resolve()))
