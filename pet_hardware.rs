@@ -11,6 +11,7 @@ use esp_hal::{
     time::{Instant,Rate},
 };
 use super::pet_logic::{Config,Game,Frame,Mood,Debounce};
+use esp_println::println;
 
 const W: usize = 466;
 const ROWS: usize = 8;
@@ -30,11 +31,18 @@ pub struct Hardware {
     last: Option<Frame>,
     button_edge: Debounce,
     touch_edge: Debounce,
+    last_heartbeat: u64,
 }
 fn now() -> u64 { Instant::now().duration_since_epoch().as_millis() }
 fn command(spi: &mut SpiDma<'static,Blocking>, cmd: u8, data: &[u8]) {
-    spi.half_duplex_write(DataMode::Single, Command::_8Bit(0x02,DataMode::Single),
-        Address::_24Bit(u32::from(cmd)<<8,DataMode::Single),0,data).unwrap();
+    // Vendor wire format is 02 00 CMD 00 followed by zero or more parameters.
+    // Keep the full header in a nonempty single-lane DMA transaction, including
+    // parameterless commands such as sleep-out and display-on.
+    let mut packet=[0u8;8];
+    packet[..4].copy_from_slice(&[0x02,0,cmd,0]);
+    packet[4..4+data.len()].copy_from_slice(data);
+    spi.half_duplex_write(DataMode::Single, Command::None, Address::None,
+        0,&packet[..4+data.len()]).unwrap_or_else(|e| panic!("LCD command 0x{:02x}: {:?}",cmd,e));
 }
 fn strip(spi: &mut SpiDma<'static,Blocking>, y: usize, rows: usize, x_offset:u16, pixels:&[u8]) {
     let x0=x_offset.to_be_bytes();
@@ -49,10 +57,12 @@ fn strip(spi: &mut SpiDma<'static,Blocking>, y: usize, rows: usize, x_offset:u16
 impl Hardware {
     pub fn new(p: Peripherals, c: Config) -> Self {
         let delay=Delay::new();
+        println!("[pet] Initializing panel: {}", if c.co5300 {"CO5300"}else{"SH8601"});
         let power=Output::new(p.GPIO42,Level::High,OutputConfig::default());
         let mut reset=Output::new(p.GPIO21,Level::High,OutputConfig::default());
-        delay.delay_millis(20);
-        reset.set_low();delay.delay_millis(20);reset.set_high();delay.delay_millis(120);
+        delay.delay_millis(120);
+        reset.set_low();delay.delay_millis(120);reset.set_high();delay.delay_millis(120);
+        println!("[pet] GPIO42 power on, GPIO21 reset complete");
         let (rx,rd,tx,td)=dma_buffers!(64,BYTES);
         // esp-hal 1.3 requires checked DMA-aligned references, not raw slices.
         let rx_buf = DmaRxBuf::new(DmaAlignedMut::new(rd).unwrap(), DmaAlignedMut::new(rx).unwrap()).unwrap();
@@ -61,31 +71,48 @@ impl Hardware {
             .with_sck(p.GPIO10).with_cs(p.GPIO9).with_sio0(p.GPIO11).with_sio1(p.GPIO12)
             .with_sio2(p.GPIO13).with_sio3(p.GPIO14).with_dma(p.DMA_CH0)
             .with_buffers(rx_buf,tx_buf);
-        command(&mut spi,0x11,&[]);delay.delay_millis(120);
+        println!("[pet] QSPI DMA configured");
+        // Match the vendor driver: MADCTL and RGB565 before sleep-out.
         command(&mut spi,0x36,&[0x00]);command(&mut spi,0x3a,&[0x55]);
+        command(&mut spi,0x11,&[]);delay.delay_millis(120);
+        println!("[pet] Sleep-out command transmitted");
         if c.co5300 {command(&mut spi,0xc4,&[0x80]);command(&mut spi,0x63,&[0xff]);}
         else {command(&mut spi,0x44,&[0x01,0xd1]);command(&mut spi,0x35,&[0x00]);}
-        command(&mut spi,0x53,&[0x20]);command(&mut spi,0x51,&[0x00]);
+        command(&mut spi,0x53,&[0x20]);delay.delay_millis(10);
+        command(&mut spi,0x51,&[0x00]);delay.delay_millis(10);
         command(&mut spi,0x29,&[]);delay.delay_millis(10);
+        command(&mut spi,0x51,&[0xff]);delay.delay_millis(10);
+        println!("[pet] Display-on and maximum brightness commands transmitted");
         let mut touch=I2c::new(p.I2C0,I2cConfig::default().with_frequency(Rate::from_khz(400))).unwrap()
             .with_sda(p.GPIO47).with_scl(p.GPIO48);
-        let _=touch.write(0x38u8,&[0,0]);
+        match touch.write(0x38u8,&[0,0]) {
+            Ok(())=>println!("[pet] FT3168 touch controller acknowledged"),
+            Err(e)=>println!("[pet] FT3168 initialization failed: {:?}",e),
+        }
         let button=Input::new(p.GPIO0,InputConfig::default().with_pull(Pull::Up));
         let mut game=Game::new(c,now());let frame=game.update(now());
         let mut hw=Self{spi,touch,button,_power:power,_reset:reset,game,frame,last:None,
-            button_edge:Debounce::default(),touch_edge:Debounce::default()};
+            button_edge:Debounce::default(),touch_edge:Debounce::default(),last_heartbeat:0};
+        println!("[pet] Drawing initial frame");
         hw.render();
-        command(&mut hw.spi,0x51,&[0xff]);
+        println!("[pet] Initial frame transmitted; game loop running");
         hw.game=Game::new(c,now());hw.frame=hw.game.update(now());
         hw
     }
-    pub fn tick(&mut self) {self.frame=self.game.update(now());}
+    pub fn tick(&mut self) {
+        let time=now();
+        self.frame=self.game.update(time);
+        if time.saturating_sub(self.last_heartbeat)>=1000 {
+            self.last_heartbeat=time;
+            println!("[pet] Alive: mood={:?} completed={} blank={}",self.frame.mood,self.frame.completed,self.frame.blank);
+        }
+    }
     pub fn input(&mut self) {
         let mut count=[0u8;1];
         let touched=self.touch.write_read(0x38u8,&[0x02],&mut count).is_ok() && (count[0]&0x0f)!=0;
         let tap=self.touch_edge.sample(touched);
         let press=self.button_edge.sample(self.button.is_low());
-        if (tap||press)&&self.game.comfort(){self.frame=self.game.update(now());}
+        if (tap||press)&&self.game.comfort(){self.frame=self.game.update(now());println!("[pet] Comfort applied: {:?}",self.frame.mood);}
     }
     pub fn render(&mut self) {
         if self.last==Some(self.frame){return;}

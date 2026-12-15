@@ -242,3 +242,5 @@ existing tools when possible. Installation may require administrator approval,
 several GB of disk space and a restart. No full Visual Studio IDE is required.
 
 Windows toolchain discovery normalizes environment-variable names, checks registered Visual Studio installations and conventional installation directories, and reports activation diagnostics instead of treating all detection errors as missing installations. The Windows CI test checks the real host linker with a small Rust executable.
+
+After native flashing, ESPeditor samples runtime serial output without treating a missing console as a flash failure. The pet firmware logs display reset, QSPI setup, panel sleep-out, brightness, touch acknowledgement, initial rendering and periodic game heartbeats. Panel controller selection remains explicit; if startup succeeds but the display stays blank, verify SH8601 versus CO5300 in the configuration node.

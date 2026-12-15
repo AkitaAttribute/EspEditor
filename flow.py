@@ -50,6 +50,7 @@ def operation(request):
                 progress.report("Opening serial port " + port + ". Keep USB connected.", "Connecting to ESP32")
                 output += "\n" + native.command(["espflash", "flash", "--chip", "esp32s3",
                     "--port", port, str(artifact)], cwd=native.PROJECT, timeout=240)
+                output += native.post_flash_serial(port)
             progress.report("Operation completed successfully.", "Complete")
             return JsonResponse({"rust": rust, "output": output})
         finally:

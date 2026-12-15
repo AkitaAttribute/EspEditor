@@ -151,6 +151,28 @@ def build(source):
     return artifact, output
 
 
+def post_flash_serial(port):
+    """Best-effort runtime diagnostic; a missing console is not a flash failure."""
+    import time
+    import serial
+    from espeditor import serial_sample
+    progress.report("Reading post-flash runtime serial output (115200 baud).", "Checking runtime")
+    # USB CDC/JTAG can briefly disappear during reset.
+    for attempt in range(3):
+        try:
+            output = serial_sample(port, 115200)
+            if output.strip():
+                progress.report(output)
+                return "\nRuntime serial output:\n" + output
+        except (OSError, serial.SerialException) as exc:
+            progress.report("Serial not yet available: " + str(exc))
+        if attempt < 2:
+            time.sleep(0.5)
+    message = "No runtime serial output received. Flash completed, but firmware startup was not verified."
+    progress.report(message)
+    return "\n" + message
+
+
 @ensure_csrf_cookie
 @require_GET
 def index(request):
@@ -192,6 +214,7 @@ def operation(request):
                 progress.report("Opening serial port " + port + ". Keep USB connected.", "Connecting to ESP32")
                 output += "\n" + command(["espflash", "flash", "--chip", "esp32s3",
                                           "--port", port, str(artifact)], cwd=PROJECT, timeout=240)
+                output += post_flash_serial(port)
             progress.report("Operation completed successfully.", "Complete")
             return JsonResponse({"rust": rust, "output": output})
         finally:

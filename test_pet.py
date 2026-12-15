@@ -50,3 +50,13 @@ class PetTests(SimpleTestCase):
         for buffer in ("rd", "rx", "td", "tx"):
             self.assertIn("DmaAlignedMut::new(" + buffer + ").unwrap()", rust)
         self.assertIn(".with_buffers(rx_buf,tx_buf)", rust)
+
+
+    def test_display_startup_diagnostics_and_commands(self):
+        rust = compile_flow(SAMPLE)
+        self.assertIn("packet[..4].copy_from_slice(&[0x02,0,cmd,0])", rust)
+        self.assertIn("Command::None, Address::None", rust)
+        self.assertLess(rust.index("command(&mut spi,0x3a"), rust.index("command(&mut spi,0x11"))
+        self.assertLess(rust.index("command(&mut spi,0x51,&[0xff])"), rust.index("hw.render()"))
+        self.assertIn("[pet] Initial frame transmitted", rust)
+        self.assertIn("[pet] Alive:", rust)
