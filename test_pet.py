@@ -214,3 +214,15 @@ class PetTests(SimpleTestCase):
                      "selection_pixel(lx,ly,self.selector_drawn)", "self.draw_status_rect(212,372,42,42",
                      "if mode_dirty && !full {self.clear_face();}", "self.last_mode=Some(mode)"):
             self.assertIn(text,rust)
+
+    def test_status_layout_and_classic_face_orientation(self):
+        rust=compile_flow(SAMPLE)
+        for text in ("BUTTON_RECT:(usize,usize,usize,usize)=(106,82,24,24)",
+                     "TOUCH_RECT:(usize,usize,usize,usize)=(336,82,24,24)",
+                     "BATTERY_RECT:(usize,usize,usize,usize)=(208,46,52,24)",
+                     "hit(BUTTON_RECT)", "hit(TOUCH_RECT)", "hit(BATTERY_RECT)",
+                     "physical_rect(x,y,w,h,cfg.rotation)",
+                     "indicator_pixel(lx,ly,BUTTON_X,down,AMBER)",
+                     "classic_glyph_cell(x,y)",
+                     "let face_half=if cfg.rotation==90 || cfg.rotation==270 {42}else{66}"):
+            self.assertIn(text,rust)

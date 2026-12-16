@@ -11,7 +11,7 @@ use esp_hal::{
     spi::{Mode, master::{Spi, SpiDma, Config as SpiConfig, Command, Address, DataMode}},
     time::{Instant,Rate},
 };
-use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status,sweep_chunks,HeadDrag,HeadPose,FaceStretch,StretchPose,touch_point,FaceMode,FaceSelector,SelectAction,SELECT_BANDS};
+use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status,sweep_chunks,HeadDrag,HeadPose,FaceStretch,StretchPose,touch_point,FaceMode,FaceSelector,SelectAction,SELECT_BANDS,SELECT_INNER,SELECT_OUTER,BUTTON_RECT,TOUCH_RECT,BATTERY_RECT,BUTTON_X,TOUCH_X,INDICATOR_Y,classic_glyph_cell,physical_rect};
 use super::pet_head::{HeadMesh,HEAD_SIDE,HEAD_STRETCH_SIDE,HEAD_ROWS};
 use esp_println::println;
 
@@ -25,8 +25,6 @@ const TAU: f32 = core::f32::consts::TAU;
 const DIM: u16 = 0x3186;
 const CYAN: u16 = 0x07ff;
 const SELECT_BLUE:u16=0x249f;
-const SELECT_OUTER:f32=214.0;
-const SELECT_INNER:f32=210.0;
 const AMBER: u16 = 0xfd20;
 const RED: u16 = 0xf800;
 type BatteryAdc = (Adc<'static,ADC1<'static>,Blocking>,
@@ -43,9 +41,10 @@ impl Overlay {
             let (a,b)=if horizontal {(x0,x1)}else{(y0,y1)};
             lo<=b && hi>=a
         };
-        (self.button!=old.button && intersects(82,98,82,98)) ||
-        (self.touch!=old.touch && intersects(367,383,82,98)) ||
-        (self.power!=old.power && intersects(209,259,30,49))
+        let hit=|(x,y,w,h):(usize,usize,usize,usize)|intersects(x,x+w-1,y,y+h-1);
+        (self.button!=old.button && hit(BUTTON_RECT)) ||
+        (self.touch!=old.touch && hit(TOUCH_RECT)) ||
+        (self.power!=old.power && hit(BATTERY_RECT))
     }
 }
 pub struct Hardware {
@@ -449,17 +448,14 @@ impl Hardware {
         // from the face. Both edges go directly to the display, even while
         // the main frame is being drawn or the flow is waiting.
         const SIDE:usize=24;
-        const LO:usize=78;
-        const MIRROR:usize=W-LO-SIDE;
         let rotation=self.game.config.rotation;
-        let (x0,y0)=match rotation {
-            90=>(MIRROR,LO),180=>(MIRROR,MIRROR),270=>(LO,MIRROR),_=>(LO,LO),
-        };
+        let (x,y,w,h)=BUTTON_RECT;
+        let (x0,y0,_,_)=physical_rect(x,y,w,h,rotation);
         let mut pixels=[0u8;SIDE*SIDE*2];
         for row in 0..SIDE {
             for col in 0..SIDE {
                 let (lx,ly)=logical_pixel(x0+col,y0+row,rotation);
-                let color=indicator_pixel(lx,ly,90,down,AMBER).unwrap_or(0).to_be_bytes();
+                let color=indicator_pixel(lx,ly,BUTTON_X,down,AMBER).unwrap_or(0).to_be_bytes();
                 let i=(row*SIDE+col)*2;
                 pixels[i]=color[0];pixels[i+1]=color[1];
             }
@@ -544,10 +540,7 @@ impl Hardware {
     // their own small rectangles, so a battery/touch change cannot erase it.
     fn draw_status_rect(&mut self,x:usize,y:usize,w:usize,h:usize,frame:Frame,overlay:Overlay) {
         let cfg=self.game.config;
-        let (x0,y0,width,rows)=match cfg.rotation {
-            90=>(W-y-h,x,h,w),180=>(W-x-w,W-y-h,w,h),
-            270=>(y,W-x-w,h,w),_=>(x,y,w,h),
-        };
+        let (x0,y0,width,rows)=physical_rect(x,y,w,h,cfg.rotation);
         let mut pixels=[0u8;52*42*2];
         for row in 0..rows {
             for col in 0..width {
@@ -589,7 +582,7 @@ impl Hardware {
             self.input();
             let rows=ROWS.min(W-y);
             if cfg.face_3d && !full {continue;}
-            let face_half=if cfg.rotation==90 || cfg.rotation==270 {66}else{42};
+            let face_half=if cfg.rotation==90 || cfg.rotation==270 {42}else{66};
             let face_dirty=(mood_dirty || mode_dirty) && y<W/2+face_half && y+rows>W/2-face_half;
             if !full && !face_dirty && self.last_overlay.is_some_and(|old| !overlay.dirty_strip(old,y,rows,cfg.rotation)) {continue;}
             // A button edge may have been drawn by input() above. Do not
@@ -608,10 +601,12 @@ impl Hardware {
         if cfg.face_3d {
             if !full {
                 if self.last_overlay.is_some_and(|old|old.touch!=overlay.touch) {
-                    self.draw_status_rect(364,78,24,24,frame,overlay);
+                    let (x,y,w,h)=TOUCH_RECT;
+                    self.draw_status_rect(x,y,w,h,frame,overlay);
                 }
                 if self.last_overlay.is_some_and(|old|old.power!=overlay.power) {
-                    self.draw_status_rect(208,28,52,24,frame,overlay);
+                    let (x,y,w,h)=BATTERY_RECT;
+                    self.draw_status_rect(x,y,w,h,frame,overlay);
                 }
             }
             if full || mood_dirty || pose_dirty || mode_dirty {
@@ -639,12 +634,14 @@ fn glyph(ch:u8)->[u8;7] {
 // Small, separate circles just inside the rim. Dim outlines remain visible
 // when idle, with a filled circle for the corresponding held input.
 fn indicator_pixel(x:usize,y:usize,center_x:i32,active:bool,color:u16)->Option<u16> {
-    let dx=x as i32-center_x; let dy=y as i32-90;
+    let dx=x as i32-center_x; let dy=y as i32-INDICATOR_Y;
     let r2=dx*dx+dy*dy;
     if r2>64 {None} else if active {Some(color)} else if r2>=36 {Some(DIM)} else {None}
 }
 fn battery_pixel(x:usize,y:usize,power:PowerStatus)->Option<u16> {
-    // Five-segment battery silhouette at twelve o'clock, with a small terminal.
+    // Translate the original battery glyph inward by 18 logical pixels.
+    let (_,top,_,_)=BATTERY_RECT;
+    let y=y.checked_sub(top-28)?;
     if !(209..=259).contains(&x) || !(30..=49).contains(&y) {return None;}
     let color=match power {
         PowerStatus::Unknown=>DIM, PowerStatus::External=>CYAN,
@@ -700,8 +697,8 @@ fn pixel(x:usize,y:usize,frame:Frame,cfg:Config,overlay:Overlay)->u16 {
     if overlay.unlock {
         if let Some(c)=unlock_pixel(x,y) {return c;}
     }
-    if let Some(c)=indicator_pixel(x,y,90,overlay.button,AMBER) {return c;}
-    if let Some(c)=indicator_pixel(x,y,375,overlay.touch,CYAN) {return c;}
+    if let Some(c)=indicator_pixel(x,y,BUTTON_X,overlay.button,AMBER) {return c;}
+    if let Some(c)=indicator_pixel(x,y,TOUCH_X,overlay.touch,CYAN) {return c;}
     if let Some(c)=battery_pixel(x,y,overlay.power) {return c;}
     if !frame.blank {
         if let Some((slot,_))=ring_sample(x,y,cfg) {
@@ -709,12 +706,7 @@ fn pixel(x:usize,y:usize,frame:Frame,cfg:Config,overlay:Overlay)->u16 {
         }
     }
     if cfg.face_3d {return 0;}
-    const SCALE:usize=12;
-    const WIDTH:usize=11*SCALE;
-    const HEIGHT:usize=7*SCALE;
-    let left=(W-WIDTH)/2;let top=(W-HEIGHT)/2;
-    if x>=left&&x<left+WIDTH&&y>=top&&y<top+HEIGHT {
-        let col=(x-left)/SCALE;let row=(y-top)/SCALE;
+    if let Some((col,row))=classic_glyph_cell(x,y) {
         let face=match frame.mood {Mood::Happy=>b'3',Mood::Neutral=>b'|',Mood::Sad=>b'('};
         let (ch,bit)=if col<5 {(b':',col)}else if col>5{(face,col-6)}else{return 0;};
         if glyph(ch)[row]&(1<<(4-bit))!=0{return WHITE;}

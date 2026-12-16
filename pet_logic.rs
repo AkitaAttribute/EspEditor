@@ -42,6 +42,35 @@ impl Config {
 pub const SELECT_HIDDEN_MS:u64=1000;
 pub const SELECT_DRAW_MS:u64=2000;
 pub const SELECT_BANDS:u16=480;
+// Logical screen coordinates, before the common display rotation.
+// The status rectangles are separated from both the blue ring and the
+// largest central face region (110..356 on each axis).
+pub const BUTTON_RECT:(usize,usize,usize,usize)=(106,82,24,24);
+pub const TOUCH_RECT:(usize,usize,usize,usize)=(336,82,24,24);
+pub const BATTERY_RECT:(usize,usize,usize,usize)=(208,46,52,24);
+pub const SELECT_INNER:f32=210.0;
+pub const SELECT_OUTER:f32=214.0;
+pub const INDICATOR_Y:i32=94;
+pub const BUTTON_X:i32=118;
+pub const TOUCH_X:i32=348;
+// The source glyphs are horizontal emoticons; rotate the entire text
+// layout clockwise so the eyes are above the mouth in logical space.
+pub fn classic_glyph_cell(x:usize,y:usize)->Option<(usize,usize)> {
+    const W:usize=466;
+    const SCALE:usize=12;
+    let (sx,sy)=(y,W-1-x);
+    let left=(W-11*SCALE)/2;let top=(W-7*SCALE)/2;
+    if sx>=left && sx<left+11*SCALE && sy>=top && sy<top+7*SCALE {
+        Some(((sx-left)/SCALE,(sy-top)/SCALE))
+    }else{None}
+}
+pub fn physical_rect(x:usize,y:usize,w:usize,h:usize,rotation:u16)->(usize,usize,usize,usize) {
+    const W:usize=466;
+    match rotation {
+        90=>(W-y-h,x,h,w),180=>(W-x-w,W-y-h,w,h),
+        270=>(y,W-x-w,h,w),_=>(x,y,w,h),
+    }
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum SelectAction {None,Comfort,Enter,Exit,Next,Previous}
 #[derive(Default)]
@@ -345,6 +374,31 @@ mod tests {
             assert!((previous-span).abs()<0.00001);
         }
         assert!(sweep_chunks(core::f32::consts::TAU/5.0,radius)>90);
+    }
+    #[test] fn status_rectangles_clear_ring_and_face() {
+        for rect in [BUTTON_RECT,TOUCH_RECT,BATTERY_RECT] {
+            let (x,y,w,h)=rect;
+            for px in x..x+w {for py in y..y+h {
+                let dx=px as f32-232.5;let dy=py as f32-232.5;
+                // Include the extra margins used by angular DMA rectangles.
+                assert!(dx*dx+dy*dy<(SELECT_INNER-10.0)*(SELECT_INNER-10.0));
+                assert!(!(110..356).contains(&px) || !(110..356).contains(&py));
+            }}
+            for rotation in [0,90,180,270] {
+                let (px,py,pw,ph)=physical_rect(x,y,w,h,rotation);
+                assert_eq!(pw*ph,w*h);
+                assert_eq!(px%2,0);assert_eq!(py%2,0);
+                assert!(px+pw<=466 && py+ph<=466);
+            }
+        }
+    }
+    #[test] fn classic_eyes_above_mouth_and_horizontal() {
+        // Original colon pixels at row 2 and 4, column 2 become
+        // horizontally separated eyes on one logical screen row.
+        assert_eq!(classic_glyph_cell(244,197),Some((2,2)));
+        assert_eq!(classic_glyph_cell(220,197),Some((2,4)));
+        assert_eq!(classic_glyph_cell(232,269),Some((8,3)));
+        assert_eq!(classic_glyph_cell(233,150),None);
     }
     #[test] fn selector_timing_and_cancel() {
         let mut s=FaceSelector::default();

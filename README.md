@@ -264,3 +264,5 @@ The `stretch_face` option adds a fixed-view, elastic green dinosaur 3D head with
 ### On-device face selection
 
 Hold the physical GPIO0 button for 3 seconds: the first second is hidden, then a blue inner ring fills clockwise over 2 seconds. Release and swipe horizontally in the face's normal orientation (right = next, left = previous) to cycle classic, head, dog and dinosaur. Rotation/stretch and comfort touches are disabled during selection and during the button hold. Tap the open padlock below the face, or hold the physical button again for 3 seconds (1 second hidden, 2 seconds retracting the blue ring), to return to normal interaction. Releasing a hold early cancels that transition. The selected face is kept in RAM until restart; the editor configuration remains the startup choice. The satisfaction timer is not reset. Short physical presses comfort on release so they are distinct from long holds.
+
+All face modes share the same logical upright orientation. The classic emoticon is rotated so its two eyes sit above its mouth. The battery and both input indicators are inset from the selection ring and remain outside the largest face redraw region.
