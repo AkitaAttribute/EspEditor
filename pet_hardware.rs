@@ -54,7 +54,6 @@ pub struct Hardware {
     frame: Frame,
     last: Option<Frame>,
     last_overlay: Option<Overlay>,
-    button_indicator: PressIndicator,
     touch_indicator: PressIndicator,
     battery_adc: Option<BatteryAdc>,
     supply_mv: Option<u16>,
@@ -234,7 +233,7 @@ impl Hardware {
         };
         let mut game=Game::new(c,now());let frame=game.update(now());
         let mut hw=Self{spi,touch,button,_power:power,_reset:reset,game,frame,last:None,
-            last_overlay:None,button_indicator:PressIndicator::default(),touch_indicator:PressIndicator::default(),
+            last_overlay:None,touch_indicator:PressIndicator::default(),
             battery_adc,supply_mv:None,last_battery_ms:None,
             button_edge:Debounce::default(),touch_edge:Debounce::default(),last_input_ms:None,inputs_ready:false,last_heartbeat:0,co5300};
         hw.sample_battery(now());
@@ -271,7 +270,8 @@ impl Hardware {
         println!("[pet] Supply {} mV; power={:?}",mv,power_status(mv));
     }
     fn overlay(&self, time:u64) -> Overlay {
-        Overlay { button:self.button_indicator.visible(time), touch:self.touch_indicator.visible(time),
+        // Physical feedback follows the raw GPIO, not the gameplay release debounce.
+        Overlay { button:self.button.is_low(), touch:self.touch_indicator.visible(time),
             power:self.supply_mv.map(power_status).unwrap_or(PowerStatus::Unknown) }
     }
     pub fn input(&mut self) {
@@ -281,7 +281,6 @@ impl Hardware {
         // Sample the physical button before the I2C transaction.
         let down=self.button.is_low();
         let press=self.button_edge.sample(down,time);
-        self.button_indicator.sample(self.button_edge.held(),time);
         let mut count=[0u8;1];
         let tap=if self.touch.write_read(0x38u8,&[0x02],&mut count).is_ok() {
             let touched=(count[0]&0x0f)!=0;
@@ -317,11 +316,9 @@ impl Hardware {
         // Any new state is rendered on the next pass, never cached prematurely.
         let frame=self.frame;
         let overlay=self.overlay(now());
-        let button_pending=self.button_indicator.take_pending();
         let touch_pending=self.touch_indicator.take_pending();
         let full=self.last!=Some(frame);
         if !full && self.last_overlay==Some(overlay){
-            if button_pending {self.button_indicator.presented(now());}
             if touch_pending {self.touch_indicator.presented(now());}
             return;
         }
@@ -347,7 +344,6 @@ impl Hardware {
         }
         self.last=Some(frame);
         self.last_overlay=Some(overlay);
-        if button_pending {self.button_indicator.presented(now());}
         if touch_pending {self.touch_indicator.presented(now());}
     }
 }

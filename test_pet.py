@@ -102,7 +102,7 @@ class PetTests(SimpleTestCase):
         rust=compile_flow(SAMPLE)
         for text in ("GPIO4","AdcCalCurve","Attenuation::_11dB",
                      "adc.read_blocking(pin)", "total*3", "sample_battery(time)",
-                     "self.button_indicator.sample(self.button_edge.held(),time)",
+                     "button:self.button.is_low()",
                      "self.touch_indicator.sample(self.touch_edge.held(),time)",
                      "overlay.dirty_strip", "battery_pixel", "PowerStatus::External"):
             self.assertIn(text,rust)
@@ -113,7 +113,7 @@ class PetTests(SimpleTestCase):
                      "self.button_edge.sample(down,time)", "self.touch_edge.sample(touched,time)",
                      "self.touch_edge.missing_report()", "remaining.min(5)",
                      "let frame=self.frame;", "self.last=Some(frame);",
-                     "self.button_indicator.take_pending()", "self.touch_indicator.presented(now())"):
+                     "self.touch_indicator.take_pending()", "self.touch_indicator.presented(now())"):
             self.assertIn(text,rust)
         render=rust.split("pub fn render(&mut self) {",1)[1]
         self.assertIn("for y in (0..W).step_by(ROWS) {\n            self.input();",render)
@@ -128,3 +128,11 @@ class PetTests(SimpleTestCase):
         self.assertIn("pet.wait_ms",main)
         # The hardware module still owns its own required imports.
         self.assertIn("use esp_println::println;",rust)
+
+    def test_physical_indicator_tracks_raw_button_without_hold(self):
+        rust=compile_flow(SAMPLE)
+        self.assertIn("Overlay { button:self.button.is_low(),",rust)
+        self.assertNotIn("button_indicator:",rust)
+        self.assertNotIn("button_pending",rust)
+        self.assertIn("self.button_edge.sample(down,time)",rust)
+        self.assertIn("touch:self.touch_indicator.visible(time)",rust)
