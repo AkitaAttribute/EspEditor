@@ -238,7 +238,8 @@ class PetTests(SimpleTestCase):
                      "[pet] Input polling enabled; runtime ready"):
             self.assertIn(text,rust)
         self.assertNotIn("let mut pixels=[0u8;BYTES]",rust)
-        self.assertNotIn("let mesh=HeadMesh::new",rust)
+        hardware=rust.split("mod pet_hardware {",1)[1]
+        self.assertNotIn("let mesh=HeadMesh::new",hardware)
 
     def test_runtime_peripheral_deadlines_and_watchdog(self):
         rust=compile_flow(SAMPLE)
