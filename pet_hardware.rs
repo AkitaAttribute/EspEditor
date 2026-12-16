@@ -48,6 +48,7 @@ pub struct Hardware {
     spi: DisplayBus,
     touch: I2c<'static,Blocking>,
     button: Input<'static>,
+    button_drawn: bool,
     _power: Output<'static>,
     _reset: Output<'static>,
     game: Game,
@@ -122,8 +123,11 @@ fn select_panel(spi: &mut DisplayBus, fallback_co5300: bool, force: bool) -> boo
     true
 }
 fn window(spi: &mut DisplayBus, y: usize, rows: usize, x_offset:u16) {
-    let x0=x_offset.to_be_bytes();
-    let x1=(W as u16-1+x_offset).to_be_bytes();
+    window_rect(spi,0,y,W,rows,x_offset);
+}
+fn window_rect(spi:&mut DisplayBus,x:usize,y:usize,width:usize,rows:usize,x_offset:u16) {
+    let x0=(x as u16+x_offset).to_be_bytes();
+    let x1=((x+width-1) as u16+x_offset).to_be_bytes();
     let y0=(y as u16).to_be_bytes();
     let y1=((y+rows-1) as u16).to_be_bytes();
     command(spi,0x2a,&[x0[0],x0[1],x1[0],x1[1]]);
@@ -139,6 +143,43 @@ fn strip(spi: &mut DisplayBus, y: usize, rows: usize, co5300:bool, pixels:&[u8])
     } else {
         spi.write(DataMode::Quad,0x32,0x002c00,pixels);
     }
+}
+fn region(spi:&mut DisplayBus,x:usize,y:usize,width:usize,rows:usize,co5300:bool,pixels:&[u8]) {
+    window_rect(spi,x,y,width,rows,if co5300 {6}else{0});
+    if co5300 {
+        command(spi,0x2c,&[]);
+        spi.write(DataMode::Quad,0x32,0x003c00,pixels);
+    } else {
+        spi.write(DataMode::Quad,0x32,0x002c00,pixels);
+    }
+}
+fn logical_pixel(x:usize,y:usize,rotation:u16)->(usize,usize) {
+    match rotation {
+        90=>(y,W-1-x),180=>(W-1-x,W-1-y),
+        270=>(W-1-y,x),_=>(x,y),
+    }
+}
+// Conservative physical-row bounds of a logical angular segment. Include
+// both radii and every cardinal extremum; never clip a changing rim pixel.
+fn pulse_rows(cfg:Config,slot:u32)->(usize,usize) {
+    let center=(W as f32-1.0)*0.5;
+    let outer=center-1.0;
+    let inner=outer-cfg.rim_px as f32;
+    let step=TAU/cfg.segments as f32;
+    let a=slot as f32*step;
+    let b=(slot+1) as f32*step;
+    let mut lo=W as f32;
+    let mut hi=0.0f32;
+    for angle in [a,b,0.0,TAU*0.25,TAU*0.5,TAU*0.75,TAU] {
+        if angle<a || angle>b {continue;}
+        for radius in [inner,outer] {
+            let x=center+radius*libm::sinf(angle);
+            let y=center-radius*libm::cosf(angle);
+            let py=match cfg.rotation {90=>x,180=>W as f32-1.0-y,270=>W as f32-1.0-x,_=>y};
+            lo=lo.min(py);hi=hi.max(py);
+        }
+    }
+    ((lo as usize).saturating_sub(2), (hi as usize+2).min(W-1))
 }
 impl Hardware {
     pub fn new(p: Peripherals, c: Config, force_panel: bool) -> Self {
@@ -232,7 +273,7 @@ impl Hardware {
             Err(e)=>{println!("[pet] Battery ADC calibration unavailable: {:?}",e);None}
         };
         let mut game=Game::new(c,now());let frame=game.update(now());
-        let mut hw=Self{spi,touch,button,_power:power,_reset:reset,game,frame,last:None,
+        let mut hw=Self{spi,touch,button,button_drawn:false,_power:power,_reset:reset,game,frame,last:None,
             last_overlay:None,touch_indicator:PressIndicator::default(),
             battery_adc,supply_mv:None,last_battery_ms:None,
             button_edge:Debounce::default(),touch_edge:Debounce::default(),last_input_ms:None,inputs_ready:false,last_heartbeat:0,co5300};
@@ -270,17 +311,20 @@ impl Hardware {
         println!("[pet] Supply {} mV; power={:?}",mv,power_status(mv));
     }
     fn overlay(&self, time:u64) -> Overlay {
-        // Physical feedback follows the raw GPIO, not the gameplay release debounce.
-        Overlay { button:self.button.is_low(), touch:self.touch_indicator.visible(time),
+        Overlay { button:self.button_drawn, touch:self.touch_indicator.visible(time),
             power:self.supply_mv.map(power_status).unwrap_or(PowerStatus::Unknown) }
     }
     pub fn input(&mut self) {
         let time=now();
-        if !self.inputs_ready || self.last_input_ms.is_some_and(|last|time.saturating_sub(last)<5) {return;}
-        self.last_input_ms=Some(time);
-        // Sample the physical button before the I2C transaction.
+        if !self.inputs_ready {return;}
+        // The raw button is sampled at every service point, independently of
+        // I2C polling. Transfer its own tiny rectangle on either edge.
         let down=self.button.is_low();
         let press=self.button_edge.sample(down,time);
+        if down!=self.button_drawn {self.draw_button(down);}
+        if press {self.apply_comfort(time);}
+        if self.last_input_ms.is_some_and(|last|time.saturating_sub(last)<5) {return;}
+        self.last_input_ms=Some(time);
         let mut count=[0u8;1];
         let tap=if self.touch.write_read(0x38u8,&[0x02],&mut count).is_ok() {
             let touched=(count[0]&0x0f)!=0;
@@ -291,13 +335,37 @@ impl Hardware {
             self.touch_edge.missing_report();
             false
         };
-        if tap||press {
+        if tap {self.apply_comfort(time);}
+    }
+    fn apply_comfort(&mut self,time:u64) {
+        self.frame=self.game.update(time);
+        if self.game.comfort(){
             self.frame=self.game.update(time);
-            if self.game.comfort(){
-                self.frame=self.game.update(time);
-                println!("[pet] Comfort applied: {:?}; next mood decrease protected",self.frame.mood);
+            println!("[pet] Comfort applied: {:?}; next mood decrease protected",self.frame.mood);
+        }
+    }
+    fn draw_button(&mut self,down:bool) {
+        // 24x24 even-aligned rectangle, entirely inside the rim and away
+        // from the face. Both edges go directly to the display, even while
+        // the main frame is being drawn or the flow is waiting.
+        const SIDE:usize=24;
+        const LO:usize=78;
+        const MIRROR:usize=W-LO-SIDE;
+        let rotation=self.game.config.rotation;
+        let (x0,y0)=match rotation {
+            90=>(MIRROR,LO),180=>(MIRROR,MIRROR),270=>(LO,MIRROR),_=>(LO,LO),
+        };
+        let mut pixels=[0u8;SIDE*SIDE*2];
+        for row in 0..SIDE {
+            for col in 0..SIDE {
+                let (lx,ly)=logical_pixel(x0+col,y0+row,rotation);
+                let color=indicator_pixel(lx,ly,90,down,AMBER).unwrap_or(0).to_be_bytes();
+                let i=(row*SIDE+col)*2;
+                pixels[i]=color[0];pixels[i+1]=color[1];
             }
         }
+        region(&mut self.spi,x0,y0,SIDE,SIDE,self.co5300,&pixels);
+        self.button_drawn=down;
     }
     // Keep the flow's configured delay, but continue sampling inputs during it.
     pub fn wait_ms(&mut self, duration:u32) {
@@ -317,25 +385,29 @@ impl Hardware {
         let frame=self.frame;
         let overlay=self.overlay(now());
         let touch_pending=self.touch_indicator.take_pending();
-        let full=self.last!=Some(frame);
-        if !full && self.last_overlay==Some(overlay){
+        let changed=self.last!=Some(frame);
+        let full=self.last.is_none_or(|old| old.mood!=frame.mood || old.blank!=frame.blank || old.completed!=frame.completed);
+        if !changed && self.last_overlay==Some(overlay){
             if touch_pending {self.touch_indicator.presented(now());}
             return;
         }
         let mut pixels=[0u8;BYTES];
         let cfg=self.game.config;
-        // Render only when the visible state changes; strip DMA keeps memory bounded.
+        let pulse=if changed && !full && !frame.blank {Some(pulse_rows(cfg,frame.completed))}else{None};
+        // Pulse-only frames update only rows intersecting the active arc.
+        // Button rectangles bypass this frame snapshot entirely.
         for y in (0..W).step_by(ROWS) {
             self.input();
             let rows=ROWS.min(W-y);
-            if !full && self.last_overlay.is_some_and(|old| !overlay.dirty_strip(old,y,rows,cfg.rotation)) {continue;}
+            let pulse_dirty=pulse.is_some_and(|(lo,hi)|y<=hi && y+rows-1>=lo);
+            if !full && !pulse_dirty && self.last_overlay.is_some_and(|old| !overlay.dirty_strip(old,y,rows,cfg.rotation)) {continue;}
+            // A button edge may have been drawn by input() above. Do not
+            // overwrite it with the older full-frame snapshot.
+            let live_overlay=Overlay{button:self.button_drawn,..overlay};
             for row in 0..rows {
                 for x in 0..W {
-                    let (lx,ly)=match cfg.rotation {
-                        90=>(y+row,W-1-x),180=>(W-1-x,W-1-y-row),
-                        270=>(W-1-y-row,x),_=>(x,y+row),
-                    };
-                    let color=pixel(lx,ly,frame,cfg,overlay).to_be_bytes();
+                    let (lx,ly)=logical_pixel(x,y+row,cfg.rotation);
+                    let color=pixel(lx,ly,frame,cfg,live_overlay).to_be_bytes();
                     let offset=(row*W+x)*2;
                     pixels[offset]=color[0];pixels[offset+1]=color[1];
                 }
@@ -343,7 +415,7 @@ impl Hardware {
             strip(&mut self.spi,y,rows,self.co5300,&pixels[..rows*W*2]);
         }
         self.last=Some(frame);
-        self.last_overlay=Some(overlay);
+        self.last_overlay=Some(Overlay{button:self.button_drawn,..overlay});
         if touch_pending {self.touch_indicator.presented(now());}
     }
 }
@@ -411,8 +483,10 @@ fn pixel(x:usize,y:usize,frame:Frame,cfg:Config,overlay:Overlay)->u16 {
         let slot=(angle/step) as u32;
         let local=angle-slot as f32*step;
         let half_gap=cfg.gap_px as f32/(2.0*outer);
-        if local>=half_gap && local<=step-half_gap &&
-            (slot<frame.completed || (slot==frame.completed&&frame.blinking)) {return RIM;}
+        if local>=half_gap && local<=step-half_gap {
+            let fraction=(local-half_gap)/(step-2.0*half_gap);
+            if frame.rim_lit(slot,fraction) {return RIM;}
+        }
     }
     const SCALE:usize=12;
     const WIDTH:usize=11*SCALE;

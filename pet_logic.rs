@@ -17,7 +17,21 @@ pub struct Frame {
     pub mood: Mood,
     pub completed: u32,
     pub blinking: bool,
+    pub pulse_step: u8,
     pub blank: bool,
+}
+pub const PULSE_STEPS: u8=8;
+impl Frame {
+    // Both the leading light edge and the trailing dark edge move clockwise.
+    // Completed segments are independent of the pulse.
+    pub fn rim_lit(self,slot:u32,fraction:f32)->bool {
+        if self.blank {return false;}
+        if slot<self.completed {return true;}
+        if slot!=self.completed {return false;}
+        let edge=f32::from(self.pulse_step)/f32::from(PULSE_STEPS);
+        if self.blinking {fraction<edge || self.pulse_step==PULSE_STEPS}
+        else {self.pulse_step<PULSE_STEPS && fraction>=edge}
+    }
 }
 pub struct Game {
     pub config: Config,
@@ -54,6 +68,8 @@ impl Game {
         let blank = phase >= active;
         Frame { mood: self.mood, completed: if blank {0} else {(phase / self.config.segment_ms) as u32},
             blinking: !blank && (phase % self.config.segment_ms / self.config.blink_ms) % 2 == 0,
+            pulse_step: if blank {0} else {1+((phase % self.config.segment_ms % self.config.blink_ms)
+                * u64::from(PULSE_STEPS)/self.config.blink_ms) as u8},
             blank }
     }
     pub fn comfort(&mut self) -> bool {
@@ -128,9 +144,30 @@ mod tests {
     use super::*;
     fn cfg() -> Config { Config {segments:5,segment_ms:5000,blank_ms:5000,
         blink_ms:500,rim_px:8,gap_px:4,rotation:270,co5300:false} }
+    #[test] fn pulse_light_and_dark_edges_always_advance_clockwise() {
+        let mut g=Game::new(cfg(),0);
+        for slot in 0..5 {
+            let start=u64::from(slot)*5000;
+            let first=g.update(start);
+            let middle=g.update(start+250);
+            let full=g.update(start+499);
+            let erase=g.update(start+500);
+            let erase_middle=g.update(start+750);
+            let dark=g.update(start+999);
+            assert!(first.rim_lit(slot,0.05)); assert!(!first.rim_lit(slot,0.8));
+            assert!(middle.rim_lit(slot,0.4)); assert!(!middle.rim_lit(slot,0.8));
+            assert!(full.rim_lit(slot,0.95));
+            assert!(!erase.rim_lit(slot,0.05)); assert!(erase.rim_lit(slot,0.9));
+            assert!(!erase_middle.rim_lit(slot,0.4)); assert!(erase_middle.rim_lit(slot,0.9));
+            assert!(!dark.rim_lit(slot,0.95));
+            if slot>0 {assert!(dark.rim_lit(slot-1,0.5));}
+            assert!(!middle.rim_lit(slot+1,0.5));
+        }
+        assert!(!g.update(25000).rim_lit(0,0.1));
+    }
     #[test] fn timeline() {
         let mut g=Game::new(cfg(),0);
-        assert_eq!(g.update(0),Frame{mood:Mood::Happy,completed:0,blinking:true,blank:false});
+        assert_eq!(g.update(0),Frame{mood:Mood::Happy,completed:0,blinking:true,pulse_step:1,blank:false});
         assert!(!g.update(500).blinking);
         assert_eq!(g.update(5000).completed,1);
         assert_eq!(g.update(24999).completed,4);

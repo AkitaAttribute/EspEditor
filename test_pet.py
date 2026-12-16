@@ -102,7 +102,7 @@ class PetTests(SimpleTestCase):
         rust=compile_flow(SAMPLE)
         for text in ("GPIO4","AdcCalCurve","Attenuation::_11dB",
                      "adc.read_blocking(pin)", "total*3", "sample_battery(time)",
-                     "button:self.button.is_low()",
+                     "button:self.button_drawn",
                      "self.touch_indicator.sample(self.touch_edge.held(),time)",
                      "overlay.dirty_strip", "battery_pixel", "PowerStatus::External"):
             self.assertIn(text,rust)
@@ -131,8 +131,19 @@ class PetTests(SimpleTestCase):
 
     def test_physical_indicator_tracks_raw_button_without_hold(self):
         rust=compile_flow(SAMPLE)
-        self.assertIn("Overlay { button:self.button.is_low(),",rust)
+        self.assertIn("if down!=self.button_drawn {self.draw_button(down);}",rust)
         self.assertNotIn("button_indicator:",rust)
         self.assertNotIn("button_pending",rust)
         self.assertIn("self.button_edge.sample(down,time)",rust)
         self.assertIn("touch:self.touch_indicator.visible(time)",rust)
+        self.assertIn("region(&mut self.spi,x0,y0,SIDE,SIDE,self.co5300,&pixels)",rust)
+        self.assertIn("let live_overlay=Overlay{button:self.button_drawn,..overlay}",rust)
+        self.assertLess(rust.index("if down!=self.button_drawn"),rust.index("time.saturating_sub(last)<5"))
+
+    def test_clockwise_pulse_and_dirty_rows(self):
+        rust=compile_flow(SAMPLE)
+        self.assertIn("libm::atan2f(dx,-dy)",rust)
+        self.assertIn("frame.rim_lit(slot,fraction)",rust)
+        self.assertIn("pulse_rows(cfg,frame.completed)",rust)
+        self.assertIn("!full && !pulse_dirty",rust)
+        self.assertIn("pub const PULSE_STEPS: u8=8",rust)
