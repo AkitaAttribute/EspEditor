@@ -140,10 +140,16 @@ class PetTests(SimpleTestCase):
         self.assertIn("let live_overlay=Overlay{button:self.button_drawn,..overlay}",rust)
         self.assertLess(rust.index("if down!=self.button_drawn"),rust.index("time.saturating_sub(last)<5"))
 
-    def test_clockwise_pulse_and_dirty_rows(self):
+    def test_clockwise_pulse_uses_direct_pixel_scale_sweep(self):
         rust=compile_flow(SAMPLE)
         self.assertIn("libm::atan2f(dx,-dy)",rust)
-        self.assertIn("frame.rim_lit(slot,fraction)",rust)
-        self.assertIn("pulse_rows(cfg,frame.completed)",rust)
-        self.assertIn("!full && !pulse_dirty",rust)
-        self.assertIn("pub const PULSE_STEPS: u8=8",rust)
+        self.assertIn("sweep_chunks(span,radius)",rust)
+        self.assertIn("self.sweep_ring(old,frame,cfg)",rust)
+        self.assertIn("region(&mut self.spi,x0,y0,width,rows,self.co5300,",rust)
+        self.assertIn("pixel_slot==slot && (angle<=b || index==chunks)",rust)
+        self.assertNotIn("PULSE_STEPS",rust)
+        self.assertNotIn("pulse_step",rust)
+        self.assertNotIn("pulse_rows",rust)
+        sweep=rust.split("fn sweep_ring(",1)[1].split("pub fn render",1)[0]
+        self.assertIn("self.input();",sweep)
+        self.assertNotIn("delay_millis",sweep)

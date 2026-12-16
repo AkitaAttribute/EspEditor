@@ -11,7 +11,7 @@ use esp_hal::{
     spi::{Mode, master::{Spi, SpiDma, Config as SpiConfig, Command, Address, DataMode}},
     time::{Instant,Rate},
 };
-use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status};
+use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status,sweep_chunks};
 use esp_println::println;
 
 const W: usize = 466;
@@ -159,27 +159,45 @@ fn logical_pixel(x:usize,y:usize,rotation:u16)->(usize,usize) {
         270=>(W-1-y,x),_=>(x,y),
     }
 }
-// Conservative physical-row bounds of a logical angular segment. Include
-// both radii and every cardinal extremum; never clip a changing rim pixel.
-fn pulse_rows(cfg:Config,slot:u32)->(usize,usize) {
+// Small even-aligned physical rectangle covering an angular band.
+// Its bounds include both radii, cardinal extrema and a two-pixel margin.
+fn arc_rect(cfg:Config,a:f32,b:f32)->(usize,usize,usize,usize) {
     let center=(W as f32-1.0)*0.5;
     let outer=center-1.0;
     let inner=outer-cfg.rim_px as f32;
-    let step=TAU/cfg.segments as f32;
-    let a=slot as f32*step;
-    let b=(slot+1) as f32*step;
-    let mut lo=W as f32;
-    let mut hi=0.0f32;
+    let (mut min_x,mut min_y)=(W as f32,W as f32);
+    let (mut max_x,mut max_y)=(0.0f32,0.0f32);
     for angle in [a,b,0.0,TAU*0.25,TAU*0.5,TAU*0.75,TAU] {
         if angle<a || angle>b {continue;}
         for radius in [inner,outer] {
             let x=center+radius*libm::sinf(angle);
             let y=center-radius*libm::cosf(angle);
-            let py=match cfg.rotation {90=>x,180=>W as f32-1.0-y,270=>W as f32-1.0-x,_=>y};
-            lo=lo.min(py);hi=hi.max(py);
+            let (px,py)=match cfg.rotation {
+                90=>(W as f32-1.0-y,x),180=>(W as f32-1.0-x,W as f32-1.0-y),
+                270=>(y,W as f32-1.0-x),_=>(x,y),
+            };
+            min_x=min_x.min(px);max_x=max_x.max(px);
+            min_y=min_y.min(py);max_y=max_y.max(py);
         }
     }
-    ((lo as usize).saturating_sub(2), (hi as usize+2).min(W-1))
+    let x0=(min_x as usize).saturating_sub(2)&!1;
+    let y0=(min_y as usize).saturating_sub(2)&!1;
+    let x1=((max_x as usize+5)&!1).min(W);
+    let y1=((max_y as usize+5)&!1).min(W);
+    (x0,y0,x1-x0,y1-y0)
+}
+fn ring_sample(x:usize,y:usize,cfg:Config)->Option<(u32,f32)> {
+    let center=(W as f32-1.0)*0.5;
+    let dx=x as f32-center;let dy=y as f32-center;
+    let outer=center-1.0;let inner=outer-cfg.rim_px as f32;
+    let r2=dx*dx+dy*dy;
+    if r2<inner*inner || r2>outer*outer {return None;}
+    let angle=(libm::atan2f(dx,-dy)+TAU)%TAU;
+    let step=TAU/cfg.segments as f32;
+    let slot=((angle/step) as u32).min(cfg.segments-1);
+    let local=angle-slot as f32*step;
+    let half_gap=cfg.gap_px as f32/(2.0*outer);
+    if local>=half_gap && local<=step-half_gap {Some((slot,angle))}else{None}
 }
 impl Hardware {
     pub fn new(p: Peripherals, c: Config, force_panel: bool) -> Self {
@@ -378,6 +396,43 @@ impl Hardware {
             delay.delay_millis(remaining.min(5) as u32);
         }
     }
+    // Draw changed angular bands directly, clockwise, at native transfer
+    // speed. No sleep, whole-screen redraw, or eight-frame animation.
+    fn sweep_ring(&mut self,old:Frame,target:Frame,cfg:Config) {
+        let radius=(W as f32-1.0)*0.5-1.0;
+        let span=TAU/cfg.segments as f32;
+        let chunks=sweep_chunks(span,radius);
+        let mut pixels=[0u8;32*32*2];
+        for slot in 0..cfg.segments {
+            if old.rim_lit(slot)==target.rim_lit(slot) {continue;}
+            let start=slot as f32*span;
+            for index in 1..=chunks {
+                self.input();
+                let a=start+span*(index-1) as f32/chunks as f32;
+                let b=start+span*index as f32/chunks as f32;
+                let (x0,y0,width,rows)=arc_rect(cfg,a,b);
+                // Each band spans at most 3 tangential pixels and a maximum
+                // 10-pixel rim; even alignment and margins fit in 32x32.
+                for row in 0..rows {
+                    for col in 0..width {
+                        let (lx,ly)=logical_pixel(x0+col,y0+row,cfg.rotation);
+                        let color=if let Some((pixel_slot,angle))=ring_sample(lx,ly,cfg) {
+                            // Rectangles overlap; preserve the exact current
+                            // angular frontier, including neighboring slots.
+                            let reached=pixel_slot<slot ||
+                                (pixel_slot==slot && (angle<=b || index==chunks));
+                            let lit=if reached {target.rim_lit(pixel_slot)}else{old.rim_lit(pixel_slot)};
+                            if lit {RIM}else{0}
+                        }else{0};
+                        let offset=(row*width+col)*2;
+                        let bytes=color.to_be_bytes();
+                        pixels[offset]=bytes[0];pixels[offset+1]=bytes[1];
+                    }
+                }
+                region(&mut self.spi,x0,y0,width,rows,self.co5300,&pixels[..width*rows*2]);
+            }
+        }
+    }
     pub fn render(&mut self) {
         self.input();
         // Snapshot the visible frame; input may change live state during DMA.
@@ -386,21 +441,23 @@ impl Hardware {
         let overlay=self.overlay(now());
         let touch_pending=self.touch_indicator.take_pending();
         let changed=self.last!=Some(frame);
-        let full=self.last.is_none_or(|old| old.mood!=frame.mood || old.blank!=frame.blank || old.completed!=frame.completed);
+        let full=self.last.is_none() || self.last_overlay.is_none();
         if !changed && self.last_overlay==Some(overlay){
             if touch_pending {self.touch_indicator.presented(now());}
             return;
         }
-        let mut pixels=[0u8;BYTES];
         let cfg=self.game.config;
-        let pulse=if changed && !full && !frame.blank {Some(pulse_rows(cfg,frame.completed))}else{None};
-        // Pulse-only frames update only rows intersecting the active arc.
-        // Button rectangles bypass this frame snapshot entirely.
+        if let Some(old)=self.last {self.sweep_ring(old,frame,cfg);}
+        let mood_dirty=self.last.is_some_and(|old|old.mood!=frame.mood);
+        let mut pixels=[0u8;BYTES];
+        // Ring changes have already been sent in angular order. Only refresh
+        // the face/overlay rows when necessary, or the initial full frame.
         for y in (0..W).step_by(ROWS) {
             self.input();
             let rows=ROWS.min(W-y);
-            let pulse_dirty=pulse.is_some_and(|(lo,hi)|y<=hi && y+rows-1>=lo);
-            if !full && !pulse_dirty && self.last_overlay.is_some_and(|old| !overlay.dirty_strip(old,y,rows,cfg.rotation)) {continue;}
+            let face_half=if cfg.rotation==90 || cfg.rotation==270 {66}else{42};
+            let face_dirty=mood_dirty && y<W/2+face_half && y+rows>W/2-face_half;
+            if !full && !face_dirty && self.last_overlay.is_some_and(|old| !overlay.dirty_strip(old,y,rows,cfg.rotation)) {continue;}
             // A button edge may have been drawn by input() above. Do not
             // overwrite it with the older full-frame snapshot.
             let live_overlay=Overlay{button:self.button_drawn,..overlay};
@@ -472,20 +529,9 @@ fn pixel(x:usize,y:usize,frame:Frame,cfg:Config,overlay:Overlay)->u16 {
     if let Some(c)=indicator_pixel(x,y,90,overlay.button,AMBER) {return c;}
     if let Some(c)=indicator_pixel(x,y,375,overlay.touch,CYAN) {return c;}
     if let Some(c)=battery_pixel(x,y,overlay.power) {return c;}
-    let cx=(W as f32-1.0)*0.5;
-    let dx=x as f32-cx;let dy=y as f32-cx;
-    let outer=cx-1.0;let inner=outer-cfg.rim_px as f32;
-    let r2=dx*dx+dy*dy;
-    if !frame.blank && r2>=inner*inner && r2<=outer*outer {
-        // Clockwise from 12 o'clock; angular slots narrow at the inner radius.
-        let angle=(libm::atan2f(dx,-dy)+TAU)%TAU;
-        let step=TAU/cfg.segments as f32;
-        let slot=(angle/step) as u32;
-        let local=angle-slot as f32*step;
-        let half_gap=cfg.gap_px as f32/(2.0*outer);
-        if local>=half_gap && local<=step-half_gap {
-            let fraction=(local-half_gap)/(step-2.0*half_gap);
-            if frame.rim_lit(slot,fraction) {return RIM;}
+    if !frame.blank {
+        if let Some((slot,_))=ring_sample(x,y,cfg) {
+            if frame.rim_lit(slot) {return RIM;}
         }
     }
     const SCALE:usize=12;
