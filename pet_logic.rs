@@ -78,6 +78,41 @@ impl Debounce {
     }
 }
 
+// Visual feedback is independent of gameplay debounce and comfort allowance.
+#[derive(Default)]
+pub struct PressIndicator { down: bool, visible_until: u64 }
+impl PressIndicator {
+    pub fn sample(&mut self, down: bool, now: u64) {
+        if down && !self.down { self.visible_until = now.saturating_add(150); }
+        self.down = down;
+    }
+    pub fn visible(&self, now: u64) -> bool { self.down || now < self.visible_until }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerStatus { Unknown, External, Battery(u8) }
+
+// The 200k/100k divider measures VCC, not the cell directly on USB.
+// Five bars approximate a typical 4.2 V single-cell Li-ion discharge curve.
+pub fn power_status(mv: u16) -> PowerStatus {
+    if mv >= 4400 && mv <= 5500 { return PowerStatus::External; }
+    if !(2800..4400).contains(&mv) { return PowerStatus::Unknown; }
+    const CURVE: [(u16, u8); 7] = [(3300,0),(3500,5),(3650,15),(3750,35),
+        (3850,60),(4000,85),(4200,100)];
+    let percent = if mv <= CURVE[0].0 { 0 } else if mv >= 4200 { 100 } else {
+        let mut percent=0;
+        for pair in CURVE.windows(2) {
+            let (lo,lp)=pair[0]; let (hi,hp)=pair[1];
+            if mv <= hi {
+                percent=lp+((u32::from(mv-lo)*u32::from(hp-lp))/u32::from(hi-lo)) as u8;
+                break;
+            }
+        }
+        percent
+    };
+    PowerStatus::Battery(percent.div_ceil(20))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +167,34 @@ mod tests {
         assert!(g.update(10100).blank);
         assert!(!g.update(15100).blank);
         assert_eq!(c.rim_px,8);
+    }
+    #[test] fn press_indicator_independent_and_visible_for_quick_taps() {
+        let mut button=PressIndicator::default();
+        let mut touch=PressIndicator::default();
+        assert!(!button.visible(0));
+        button.sample(true,100); button.sample(false,120);
+        assert!(button.visible(249)); assert!(!button.visible(250));
+        assert!(!touch.visible(120));
+        touch.sample(true,300);
+        assert!(touch.visible(900));
+        touch.sample(false,900); assert!(!touch.visible(900));
+    }
+    #[test] fn voltage_bars_and_external_power() {
+        assert_eq!(power_status(0),PowerStatus::Unknown);
+        assert_eq!(power_status(3300),PowerStatus::Battery(0));
+        assert_eq!(power_status(3500),PowerStatus::Battery(1));
+        assert_eq!(power_status(3750),PowerStatus::Battery(2));
+        assert_eq!(power_status(3850),PowerStatus::Battery(3));
+        assert_eq!(power_status(4000),PowerStatus::Battery(5));
+        assert_eq!(power_status(4200),PowerStatus::Battery(5));
+        assert_eq!(power_status(4900),PowerStatus::External);
+        assert_eq!(power_status(6000),PowerStatus::Unknown);
+        let mut last=0;
+        for mv in 3300..=4200 {
+            if let PowerStatus::Battery(bars)=power_status(mv) {
+                assert!(bars>=last && bars<=5); last=bars;
+            } else { panic!("unexpected power status"); }
+        }
     }
     #[test] fn held_button() {
         let mut d=Debounce::default();

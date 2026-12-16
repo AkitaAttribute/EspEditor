@@ -97,3 +97,12 @@ class PetTests(SimpleTestCase):
         self.assertIn("spi.write(DataMode::Quad,0x32,0x003c00,pixels)",rust)
         self.assertIn("command(&mut spi,0xfe,&[0x00]);",rust)
         self.assertIn("command(&mut spi,0x58,&[0x00]);",rust)
+
+    def test_pet_status_indicators_and_calibrated_adc(self):
+        rust=compile_flow(SAMPLE)
+        for text in ("GPIO4","AdcCalCurve","Attenuation::_11dB",
+                     "adc.read_blocking(pin)", "total*3", "sample_battery(time)",
+                     "self.button_indicator.sample(down,time)",
+                     "self.touch_indicator.sample(touched,time)",
+                     "overlay.dirty_strip", "battery_pixel", "PowerStatus::External"):
+            self.assertIn(text,rust)

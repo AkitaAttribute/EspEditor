@@ -3,14 +3,15 @@
 // No external images or framebuffer allocation.
 use esp_hal::{
     Blocking, delay::Delay,
+    analog::adc::{Adc, AdcConfig, AdcPin, AdcCalCurve, Attenuation},
     dma::{aligned::DmaAlignedMut,DmaRxBuf,DmaTxBuf}, dma_buffers,
     gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull},
     i2c::master::{I2c,Config as I2cConfig},
-    peripherals::Peripherals,
+    peripherals::{Peripherals, ADC1, GPIO4},
     spi::{Mode, master::{Spi, SpiDma, Config as SpiConfig, Command, Address, DataMode}},
     time::{Instant,Rate},
 };
-use super::pet_logic::{Config,Game,Frame,Mood,Debounce};
+use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status};
 use esp_println::println;
 
 const W: usize = 466;
@@ -20,6 +21,29 @@ const WHITE: u16 = 0xffff;
 const RIM: u16 = 0x07e0;
 const TAU: f32 = core::f32::consts::TAU;
 
+const DIM: u16 = 0x3186;
+const CYAN: u16 = 0x07ff;
+const AMBER: u16 = 0xfd20;
+const RED: u16 = 0xf800;
+type BatteryAdc = (Adc<'static,ADC1<'static>,Blocking>,
+    AdcPin<GPIO4<'static>,ADC1<'static>,AdcCalCurve<ADC1<'static>>>);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Overlay { button: bool, touch: bool, power: PowerStatus }
+impl Overlay {
+    // Coordinates follow the logical screen rotation, including strip culling.
+    fn dirty_strip(self, old: Self, y: usize, rows: usize, rotation: u16) -> bool {
+        let (lo,hi)=if rotation==180 || rotation==270 {(W-y-rows,W-1-y)}else{(y,y+rows-1)};
+        let horizontal=rotation==90 || rotation==270;
+        let intersects=|x0:usize,x1:usize,y0:usize,y1:usize| {
+            let (a,b)=if horizontal {(x0,x1)}else{(y0,y1)};
+            lo<=b && hi>=a
+        };
+        (self.button!=old.button && intersects(82,98,82,98)) ||
+        (self.touch!=old.touch && intersects(367,383,82,98)) ||
+        (self.power!=old.power && intersects(209,259,30,49))
+    }
+}
 pub struct Hardware {
     spi: DisplayBus,
     touch: I2c<'static,Blocking>,
@@ -29,6 +53,12 @@ pub struct Hardware {
     game: Game,
     frame: Frame,
     last: Option<Frame>,
+    last_overlay: Option<Overlay>,
+    button_indicator: PressIndicator,
+    touch_indicator: PressIndicator,
+    battery_adc: Option<BatteryAdc>,
+    supply_mv: Option<u16>,
+    last_battery_ms: Option<u64>,
     button_edge: Debounce,
     touch_edge: Debounce,
     last_heartbeat: u64,
@@ -189,9 +219,23 @@ impl Hardware {
             Err(e)=>println!("[pet] FT3168 initialization failed: {:?}",e),
         }
         let button=Input::new(p.GPIO0,InputConfig::default().with_pull(Pull::Up));
+        // GPIO4 / ADC1 channel 3: 200k top, 100k bottom (VCC / 3).
+        // Calibration returns millivolts at the ADC pin. A missing calibration
+        // must not prevent the pet from starting.
+        let mut adc_config=AdcConfig::new();
+        let battery_adc=match adc_config.enable_pin_with_cal::<_,AdcCalCurve<_>>(p.GPIO4,Attenuation::_11dB) {
+            Ok(pin)=>match Adc::new(p.ADC1,adc_config) {
+                Ok(adc)=>Some((adc,pin)),
+                Err(e)=>{println!("[pet] Battery ADC init failed: {:?}",e);None}
+            },
+            Err(e)=>{println!("[pet] Battery ADC calibration unavailable: {:?}",e);None}
+        };
         let mut game=Game::new(c,now());let frame=game.update(now());
         let mut hw=Self{spi,touch,button,_power:power,_reset:reset,game,frame,last:None,
+            last_overlay:None,button_indicator:PressIndicator::default(),touch_indicator:PressIndicator::default(),
+            battery_adc,supply_mv:None,last_battery_ms:None,
             button_edge:Debounce::default(),touch_edge:Debounce::default(),last_heartbeat:0,co5300};
+        hw.sample_battery(now());
         println!("[pet] Drawing initial frame");
         hw.render();
         println!("[pet] Initial frame transmitted; game loop running");
@@ -201,32 +245,60 @@ impl Hardware {
     pub fn tick(&mut self) {
         let time=now();
         self.frame=self.game.update(time);
+        self.sample_battery(time);
         if time.saturating_sub(self.last_heartbeat)>=1000 {
             self.last_heartbeat=time;
             println!("[pet] Alive: mood={:?} completed={} blank={}",self.frame.mood,self.frame.completed,self.frame.blank);
         }
     }
+    fn sample_battery(&mut self, time:u64) {
+        if self.last_battery_ms.is_some_and(|last| time.saturating_sub(last)<5000) { return; }
+        self.last_battery_ms=Some(time);
+        let Some((adc,pin))=self.battery_adc.as_mut() else { return; };
+        let mut total=0u32;
+        // Average eight calibrated samples to reduce ADC noise.
+        for _ in 0..8 {
+            match adc.read_blocking(pin) {
+                Ok(mv)=>total+=u32::from(mv),
+                Err(e)=>{self.supply_mv=None;println!("[pet] Battery ADC read failed: {:?}",e);return;}
+            }
+        }
+        let mv=((total*3+4)/8) as u16;
+        self.supply_mv=Some(mv);
+        println!("[pet] Supply {} mV; power={:?}",mv,power_status(mv));
+    }
+    fn overlay(&self, time:u64) -> Overlay {
+        Overlay { button:self.button_indicator.visible(time), touch:self.touch_indicator.visible(time),
+            power:self.supply_mv.map(power_status).unwrap_or(PowerStatus::Unknown) }
+    }
     pub fn input(&mut self) {
         let mut count=[0u8;1];
         let touched=self.touch.write_read(0x38u8,&[0x02],&mut count).is_ok() && (count[0]&0x0f)!=0;
+        let down=self.button.is_low();
+        let time=now();
+        self.button_indicator.sample(down,time);
+        self.touch_indicator.sample(touched,time);
         let tap=self.touch_edge.sample(touched);
-        let press=self.button_edge.sample(self.button.is_low());
+        let press=self.button_edge.sample(down);
         if (tap||press)&&self.game.comfort(){self.frame=self.game.update(now());println!("[pet] Comfort applied: {:?}; next mood decrease protected",self.frame.mood);}
     }
     pub fn render(&mut self) {
-        if self.last==Some(self.frame){return;}
+        let overlay=self.overlay(now());
+        let full=self.last!=Some(self.frame);
+        if !full && self.last_overlay==Some(overlay){return;}
         let mut pixels=[0u8;BYTES];
         let cfg=self.game.config;
         // Render only when the visible state changes; strip DMA keeps memory bounded.
         for y in (0..W).step_by(ROWS) {
             let rows=ROWS.min(W-y);
+            if !full && self.last_overlay.is_some_and(|old| !overlay.dirty_strip(old,y,rows,cfg.rotation)) {continue;}
             for row in 0..rows {
                 for x in 0..W {
                     let (lx,ly)=match cfg.rotation {
                         90=>(y+row,W-1-x),180=>(W-1-x,W-1-y-row),
                         270=>(W-1-y-row,x),_=>(x,y+row),
                     };
-                    let color=pixel(lx,ly,self.frame,cfg).to_be_bytes();
+                    let color=pixel(lx,ly,self.frame,cfg,overlay).to_be_bytes();
                     let offset=(row*W+x)*2;
                     pixels[offset]=color[0];pixels[offset+1]=color[1];
                 }
@@ -234,6 +306,7 @@ impl Hardware {
             strip(&mut self.spi,y,rows,self.co5300,&pixels[..rows*W*2]);
         }
         self.last=Some(self.frame);
+        self.last_overlay=Some(overlay);
     }
 }
 // 5x7 text glyphs rendered at 12x scale; no image assets.
@@ -246,7 +319,49 @@ fn glyph(ch:u8)->[u8;7] {
         _=>[0;7],
     }
 }
-fn pixel(x:usize,y:usize,frame:Frame,cfg:Config)->u16 {
+// Small, separate circles just inside the rim. Dim outlines remain visible
+// when idle, with a filled circle for the corresponding held input.
+fn indicator_pixel(x:usize,y:usize,center_x:i32,active:bool,color:u16)->Option<u16> {
+    let dx=x as i32-center_x; let dy=y as i32-90;
+    let r2=dx*dx+dy*dy;
+    if r2>64 {None} else if active {Some(color)} else if r2>=36 {Some(DIM)} else {None}
+}
+fn battery_pixel(x:usize,y:usize,power:PowerStatus)->Option<u16> {
+    // Five-segment battery silhouette at twelve o'clock, with a small terminal.
+    if !(209..=259).contains(&x) || !(30..=49).contains(&y) {return None;}
+    let color=match power {
+        PowerStatus::Unknown=>DIM, PowerStatus::External=>CYAN,
+        PowerStatus::Battery(0..=1)=>RED, PowerStatus::Battery(2)=>AMBER,
+        PowerStatus::Battery(_)=>RIM,
+    };
+    if x>=255 {
+        return if (36..=43).contains(&y) {Some(color)}else{None};
+    }
+    if x<=210 || x>=253 || y<=31 || y>=48 {return Some(color);}
+    match power {
+        PowerStatus::Battery(bars)=>{
+            if (213..=250).contains(&x) && (34..=45).contains(&y) {
+                let pos=x-213;
+                if pos%8<6 && pos/8<usize::from(bars) {return Some(color);}
+            }
+        },
+        PowerStatus::External=>{
+            // Cyan lightning bolt: USB/system supply, not a charge estimate.
+            if (37..=41).contains(&y) && (226..=238).contains(&x) ||
+                (33..=36).contains(&y) && (229..=234).contains(&x) ||
+                (42..=46).contains(&y) && (232..=237).contains(&x) {return Some(color);}
+        },
+        PowerStatus::Unknown=>{
+            if (36..=43).contains(&y) && (224..=240).contains(&x) &&
+                (y==39 || y==40) {return Some(color);}
+        }
+    }
+    None
+}
+fn pixel(x:usize,y:usize,frame:Frame,cfg:Config,overlay:Overlay)->u16 {
+    if let Some(c)=indicator_pixel(x,y,90,overlay.button,AMBER) {return c;}
+    if let Some(c)=indicator_pixel(x,y,375,overlay.touch,CYAN) {return c;}
+    if let Some(c)=battery_pixel(x,y,overlay.power) {return c;}
     let cx=(W as f32-1.0)*0.5;
     let dx=x as f32-cx;let dy=y as f32-cx;
     let outer=cx-1.0;let inner=outer-cfg.rim_px as f32;
