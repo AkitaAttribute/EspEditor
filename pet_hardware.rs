@@ -61,6 +61,8 @@ pub struct Hardware {
     last_battery_ms: Option<u64>,
     button_edge: Debounce,
     touch_edge: Debounce,
+    last_input_ms: Option<u64>,
+    inputs_ready: bool,
     last_heartbeat: u64,
     co5300: bool,
 }
@@ -234,12 +236,13 @@ impl Hardware {
         let mut hw=Self{spi,touch,button,_power:power,_reset:reset,game,frame,last:None,
             last_overlay:None,button_indicator:PressIndicator::default(),touch_indicator:PressIndicator::default(),
             battery_adc,supply_mv:None,last_battery_ms:None,
-            button_edge:Debounce::default(),touch_edge:Debounce::default(),last_heartbeat:0,co5300};
+            button_edge:Debounce::default(),touch_edge:Debounce::default(),last_input_ms:None,inputs_ready:false,last_heartbeat:0,co5300};
         hw.sample_battery(now());
         println!("[pet] Drawing initial frame");
         hw.render();
         println!("[pet] Initial frame transmitted; game loop running");
         hw.game=Game::new(c,now());hw.frame=hw.game.update(now());
+        hw.inputs_ready=true;
         hw
     }
     pub fn tick(&mut self) {
@@ -272,24 +275,61 @@ impl Hardware {
             power:self.supply_mv.map(power_status).unwrap_or(PowerStatus::Unknown) }
     }
     pub fn input(&mut self) {
-        let mut count=[0u8;1];
-        let touched=self.touch.write_read(0x38u8,&[0x02],&mut count).is_ok() && (count[0]&0x0f)!=0;
-        let down=self.button.is_low();
         let time=now();
-        self.button_indicator.sample(down,time);
-        self.touch_indicator.sample(touched,time);
-        let tap=self.touch_edge.sample(touched);
-        let press=self.button_edge.sample(down);
-        if (tap||press)&&self.game.comfort(){self.frame=self.game.update(now());println!("[pet] Comfort applied: {:?}; next mood decrease protected",self.frame.mood);}
+        if !self.inputs_ready || self.last_input_ms.is_some_and(|last|time.saturating_sub(last)<5) {return;}
+        self.last_input_ms=Some(time);
+        // Sample the physical button before the I2C transaction.
+        let down=self.button.is_low();
+        let press=self.button_edge.sample(down,time);
+        self.button_indicator.sample(self.button_edge.held(),time);
+        let mut count=[0u8;1];
+        let tap=if self.touch.write_read(0x38u8,&[0x02],&mut count).is_ok() {
+            let touched=(count[0]&0x0f)!=0;
+            let edge=self.touch_edge.sample(touched,time);
+            self.touch_indicator.sample(self.touch_edge.held(),time);
+            edge
+        } else {
+            self.touch_edge.missing_report();
+            false
+        };
+        if tap||press {
+            self.frame=self.game.update(time);
+            if self.game.comfort(){
+                self.frame=self.game.update(time);
+                println!("[pet] Comfort applied: {:?}; next mood decrease protected",self.frame.mood);
+            }
+        }
+    }
+    // Keep the flow's configured delay, but continue sampling inputs during it.
+    pub fn wait_ms(&mut self, duration:u32) {
+        let deadline=now().saturating_add(u64::from(duration));
+        let delay=Delay::new();
+        loop {
+            self.input();
+            let remaining=deadline.saturating_sub(now());
+            if remaining==0 {break;}
+            delay.delay_millis(remaining.min(5) as u32);
+        }
     }
     pub fn render(&mut self) {
+        self.input();
+        // Snapshot the visible frame; input may change live state during DMA.
+        // Any new state is rendered on the next pass, never cached prematurely.
+        let frame=self.frame;
         let overlay=self.overlay(now());
-        let full=self.last!=Some(self.frame);
-        if !full && self.last_overlay==Some(overlay){return;}
+        let button_pending=self.button_indicator.take_pending();
+        let touch_pending=self.touch_indicator.take_pending();
+        let full=self.last!=Some(frame);
+        if !full && self.last_overlay==Some(overlay){
+            if button_pending {self.button_indicator.presented(now());}
+            if touch_pending {self.touch_indicator.presented(now());}
+            return;
+        }
         let mut pixels=[0u8;BYTES];
         let cfg=self.game.config;
         // Render only when the visible state changes; strip DMA keeps memory bounded.
         for y in (0..W).step_by(ROWS) {
+            self.input();
             let rows=ROWS.min(W-y);
             if !full && self.last_overlay.is_some_and(|old| !overlay.dirty_strip(old,y,rows,cfg.rotation)) {continue;}
             for row in 0..rows {
@@ -298,15 +338,17 @@ impl Hardware {
                         90=>(y+row,W-1-x),180=>(W-1-x,W-1-y-row),
                         270=>(W-1-y-row,x),_=>(x,y+row),
                     };
-                    let color=pixel(lx,ly,self.frame,cfg,overlay).to_be_bytes();
+                    let color=pixel(lx,ly,frame,cfg,overlay).to_be_bytes();
                     let offset=(row*W+x)*2;
                     pixels[offset]=color[0];pixels[offset+1]=color[1];
                 }
             }
             strip(&mut self.spi,y,rows,self.co5300,&pixels[..rows*W*2]);
         }
-        self.last=Some(self.frame);
+        self.last=Some(frame);
         self.last_overlay=Some(overlay);
+        if button_pending {self.button_indicator.presented(now());}
+        if touch_pending {self.touch_indicator.presented(now());}
     }
 }
 // 5x7 text glyphs rendered at 12x scale; no image assets.

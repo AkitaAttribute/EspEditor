@@ -102,7 +102,18 @@ class PetTests(SimpleTestCase):
         rust=compile_flow(SAMPLE)
         for text in ("GPIO4","AdcCalCurve","Attenuation::_11dB",
                      "adc.read_blocking(pin)", "total*3", "sample_battery(time)",
-                     "self.button_indicator.sample(down,time)",
-                     "self.touch_indicator.sample(touched,time)",
+                     "self.button_indicator.sample(self.button_edge.held(),time)",
+                     "self.touch_indicator.sample(self.touch_edge.held(),time)",
                      "overlay.dirty_strip", "battery_pixel", "PowerStatus::External"):
             self.assertIn(text,rust)
+
+    def test_fast_input_during_delay_and_render(self):
+        rust=compile_flow(SAMPLE)
+        for text in ("pet.wait_ms", "time.saturating_sub(last)<5",
+                     "self.button_edge.sample(down,time)", "self.touch_edge.sample(touched,time)",
+                     "self.touch_edge.missing_report()", "remaining.min(5)",
+                     "let frame=self.frame;", "self.last=Some(frame);",
+                     "self.button_indicator.take_pending()", "self.touch_indicator.presented(now())"):
+            self.assertIn(text,rust)
+        render=rust.split("pub fn render(&mut self) {",1)[1]
+        self.assertIn("for y in (0..W).step_by(ROWS) {\n            self.input();",render)

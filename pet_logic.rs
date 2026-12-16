@@ -63,30 +63,40 @@ impl Game {
         true
     }
 }
-// Two consecutive equal samples required; each held input produces one edge.
+// Accept the first valid down report; debounce only the release so a
+// short press cannot be lost waiting for a second positive sample.
 #[derive(Default)]
-pub struct Debounce { stable: bool, last: bool }
+pub struct Debounce { held: bool, release_since: Option<u64> }
 impl Debounce {
-    pub fn sample(&mut self, down: bool) -> bool {
-        let mut edge = false;
-        if down == self.last && down != self.stable {
-            self.stable = down;
-            edge = down;
+    pub fn sample(&mut self, down: bool, now: u64) -> bool {
+        if down {
+            self.release_since=None;
+            if !self.held {self.held=true;return true;}
+        } else if self.held {
+            let since=*self.release_since.get_or_insert(now);
+            if now.saturating_sub(since)>=20 {self.held=false;self.release_since=None;}
         }
-        self.last = down;
-        edge
+        false
     }
+    pub fn held(&self)->bool {self.held}
+    // A failed I2C transaction is not evidence of a release.
+    pub fn missing_report(&mut self) {self.release_since=None;}
 }
 
-// Visual feedback is independent of gameplay debounce and comfort allowance.
+// A captured tap stays pending until its indicator actually reaches the
+// display; hold the visible flash for 150 ms from presentation.
 #[derive(Default)]
-pub struct PressIndicator { down: bool, visible_until: u64 }
+pub struct PressIndicator { down: bool, pending: bool, visible_until: u64 }
 impl PressIndicator {
     pub fn sample(&mut self, down: bool, now: u64) {
-        if down && !self.down { self.visible_until = now.saturating_add(150); }
-        self.down = down;
+        if down && !self.down {self.pending=true;self.visible_until=now.saturating_add(150);}
+        self.down=down;
     }
-    pub fn visible(&self, now: u64) -> bool { self.down || now < self.visible_until }
+    pub fn visible(&self, now: u64) -> bool {self.down || self.pending || now < self.visible_until}
+    pub fn take_pending(&mut self)->bool {core::mem::take(&mut self.pending)}
+    pub fn presented(&mut self, now:u64) {
+        self.visible_until=self.visible_until.max(now.saturating_add(150));
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,9 +183,12 @@ mod tests {
         let mut touch=PressIndicator::default();
         assert!(!button.visible(0));
         button.sample(true,100); button.sample(false,120);
-        assert!(button.visible(249)); assert!(!button.visible(250));
+        assert!(button.visible(249)); assert!(button.visible(1000));
+        assert!(button.take_pending()); button.presented(1000);
+        assert!(button.visible(1149)); assert!(!button.visible(1150));
         assert!(!touch.visible(120));
         touch.sample(true,300);
+        assert!(touch.take_pending()); touch.presented(300);
         assert!(touch.visible(900));
         touch.sample(false,900); assert!(!touch.visible(900));
     }
@@ -196,10 +209,22 @@ mod tests {
             } else { panic!("unexpected power status"); }
         }
     }
+    #[test] fn single_sample_tap_and_failed_touch_report() {
+        let mut d=Debounce::default();
+        assert!(d.sample(true,0));
+        assert!(!d.sample(false,5));
+        d.missing_report();
+        assert!(!d.sample(false,50)); assert!(d.held());
+        assert!(!d.sample(false,70)); assert!(!d.held());
+        assert!(d.sample(true,75));
+    }
     #[test] fn held_button() {
         let mut d=Debounce::default();
-        assert!(!d.sample(true)); assert!(d.sample(true)); assert!(!d.sample(true));
-        assert!(!d.sample(false)); assert!(!d.sample(false));
-        assert!(!d.sample(true)); assert!(d.sample(true));
+        assert!(d.sample(true,0)); assert!(!d.sample(true,5));
+        assert!(!d.sample(false,10)); assert!(!d.sample(true,15)); // bounce
+        assert!(!d.sample(false,20)); assert!(!d.sample(false,39)); assert!(d.held());
+        assert!(!d.sample(false,40)); assert!(!d.held());
+        assert!(d.sample(true,45)); // independent quick press
+        assert!(!d.sample(true,1000));
     }
 }

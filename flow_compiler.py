@@ -167,7 +167,8 @@ def compile_flow(flow):
             elif kind == "print":
                 lines.append('                println!("{}", ' + expr(data.get("expression")) + ');')
             elif kind == "delay_ms":
-                lines.append("                delay.delay_millis((" + expr(data.get("duration"),"i32") + ").max(0) as u32);")
+                wait = "pet.wait_ms" if pet else "delay.delay_millis"
+                lines.append("                " + wait + "((" + expr(data.get("duration"),"i32") + ").max(0) as u32);")
             elif kind == "decision":
                 condition = expr(data.get("condition"),"bool")
                 lines.append(f"                state = if {condition} {{ {indexes[links['true']]} }} else {{ {indexes[links['false']]} }};")
