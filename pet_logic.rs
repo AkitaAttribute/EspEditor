@@ -10,6 +10,7 @@ pub struct Config {
     pub rotation: u16,
     pub face_3d: bool,
     pub dog_face: bool,
+    pub stretch_face: bool,
     pub co5300: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +45,61 @@ impl HeadDrag {
         }
         self.last=point;
     }
+}
+// A single-finger grab in logical display pixels. A release keeps its
+// anchor while the displacement decays, with a small elastic overshoot.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct StretchPose {pub x:i32,pub y:i32,pub dx:i32,pub dy:i32}
+#[derive(Default)]
+pub struct FaceStretch {
+    grab:Option<(i32,i32)>, contact:bool, pose:StretchPose,
+    release_ms:Option<u64>,
+}
+impl FaceStretch {
+    pub fn sample(&mut self,point:Option<(i32,i32)>,time:u64) {
+        match point {
+            Some((x,y))=>{
+                if !self.contact {
+                    self.contact=true;
+                    let (cx,cy)=(x-233,y-233);
+                    if cx*cx+cy*cy<=92*92 {
+                        self.grab=Some((x,y));
+                        self.pose=StretchPose{x,y,dx:0,dy:0};
+                        self.release_ms=None;
+                    }
+                }
+                if let Some((gx,gy))=self.grab {
+                    self.pose.dx=(x-gx).clamp(-65,65);
+                    self.pose.dy=(y-gy).clamp(-65,65);
+                }
+            },
+            None=>{
+                if self.grab.take().is_some() {self.release_ms=Some(time);}
+                self.contact=false;
+            }
+        }
+    }
+    pub fn visual(&self,time:u64)->StretchPose {
+        let mut p=self.pose;
+        if let Some(start)=self.release_ms {
+            let elapsed=time.saturating_sub(start);
+            let factor=match elapsed {
+                0..=180=>{let t=180-elapsed as i32; t*t*1000/(180*180)},
+                181..=245=>-((elapsed as i32-180)*100/65),
+                246..=330=>-((330-elapsed as i32)*100/85),
+                _=>0,
+            };
+            p.dx=p.dx*factor/1000;p.dy=p.dy*factor/1000;
+        }
+        if p.dx==0 && p.dy==0 {StretchPose::default()}else{p}
+    }
+}
+// Smooth compact falloff in the projected face; back-side vertices are
+// anchored progressively so the grab deforms actual 3D geometry.
+pub fn stretch_weight(px:f32,py:f32,z:f32,grab:StretchPose)->f32 {
+    let x=px-grab.x as f32;let y=py-grab.y as f32;
+    let radial=(1.0-(x*x+y*y)/(68.0*68.0)).clamp(0.0,1.0);
+    radial*radial*((z+0.45)/0.9).clamp(0.0,1.0)
 }
 // FT3168 TD_STATUS, P1_XH/XL and P1_YH/YL, all in one coherent read.
 pub fn touch_point(report:[u8;5])->Option<(usize,usize)> {
@@ -160,7 +216,7 @@ pub fn power_status(mv: u16) -> PowerStatus {
 mod tests {
     use super::*;
     fn cfg() -> Config { Config {segments:5,segment_ms:5000,blank_ms:5000,
-        blink_ms:500,rim_px:8,gap_px:4,rotation:270,face_3d:false,dog_face:false,co5300:false} }
+        blink_ms:500,rim_px:8,gap_px:4,rotation:270,face_3d:false,dog_face:false,stretch_face:false,co5300:false} }
     #[test] fn pulse_targets_keep_original_timing() {
         let mut g=Game::new(cfg(),0);
         for slot in 0..5 {
@@ -191,6 +247,32 @@ mod tests {
             assert!((previous-span).abs()<0.00001);
         }
         assert!(sweep_chunks(core::f32::consts::TAU/5.0,radius)>90);
+    }
+    #[test] fn face_stretch_grabs_locally_and_springs_back() {
+        let mut s=FaceStretch::default();
+        s.sample(Some((233,233)),100);
+        assert_eq!(s.visual(100),StretchPose::default());
+        s.sample(Some((273,213)),110);
+        let held=StretchPose{x:233,y:233,dx:40,dy:-20};
+        assert_eq!(s.visual(110),held);
+        assert_eq!(s.visual(500),held);
+        s.sample(None,500);
+        assert_eq!(s.visual(500),held);
+        assert!(s.visual(590).dx>0 && s.visual(590).dx<40);
+        assert!(s.visual(745).dx<0);
+        assert_eq!(s.visual(830),StretchPose::default());
+        s.sample(Some((20,20)),900);s.sample(Some((233,233)),920);
+        assert_eq!(s.visual(920),StretchPose::default());
+        s.sample(None,930);s.sample(Some((240,230)),940);
+        s.sample(Some((465,0)),950);
+        assert_eq!(s.visual(950),StretchPose{x:240,y:230,dx:65,dy:-65});
+    }
+    #[test] fn stretch_falloff_is_local_and_front_weighted() {
+        let p=StretchPose{x:233,y:233,dx:40,dy:0};
+        assert_eq!(stretch_weight(233.0,233.0,0.8,p),1.0);
+        assert!(stretch_weight(260.0,233.0,0.8,p)<1.0);
+        assert_eq!(stretch_weight(310.0,233.0,0.8,p),0.0);
+        assert_eq!(stretch_weight(233.0,233.0,-0.8,p),0.0);
     }
     #[test] fn head_drag_reanchors_and_clamps() {
         let mut drag=HeadDrag::default();

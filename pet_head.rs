@@ -1,8 +1,8 @@
 // Small software 3D renderer: opaque flat-shaded triangles, perspective,
 // strip-local depth buffer, no heap, GPU, external assets or full framebuffer.
-use super::pet_logic::{HeadPose,Mood};
+use super::pet_logic::{HeadPose,Mood,StretchPose,stretch_weight};
 pub const HEAD_SIDE:usize=190;
-pub const HEAD_LEFT:usize=138;
+pub const HEAD_STRETCH_SIDE:usize=246;
 pub const HEAD_ROWS:usize=8;
 const MAX_TRIANGLES:usize=128;
 const SIDES:usize=8;
@@ -14,13 +14,14 @@ fn v(x:f32,y:f32,z:f32)->Vec3 {Vec3{x,y,z}}
 struct Point {x:i32,y:i32,z:i32}
 #[derive(Clone,Copy,Default)]
 struct Triangle {p:[Point;3],color:u16}
-pub struct HeadMesh {triangles:[Triangle;MAX_TRIANGLES],count:usize,sy:f32,cy:f32,sp:f32,cp:f32,rotation:u16,scale:f32}
+pub struct HeadMesh {triangles:[Triangle;MAX_TRIANGLES],count:usize,sy:f32,cy:f32,sp:f32,cp:f32,rotation:u16,scale:f32,side:usize,stretch:Option<StretchPose>}
 impl HeadMesh {
-    pub fn new(pose:HeadPose,mood:Mood,rotation:u16,dog:bool)->Self {
+    pub fn new(pose:HeadPose,mood:Mood,rotation:u16,dog:bool,stretch:Option<StretchPose>)->Self {
         let yaw=pose.yaw as f32*core::f32::consts::PI/1800.0;
         let pitch=pose.pitch as f32*core::f32::consts::PI/1800.0;
         let mut m=Self{triangles:[Triangle::default();MAX_TRIANGLES],count:0,
-            sy:libm::sinf(yaw),cy:libm::cosf(yaw),sp:libm::sinf(pitch),cp:libm::cosf(pitch),rotation,scale:if dog {62.0}else{72.0}};
+            sy:libm::sinf(yaw),cy:libm::cosf(yaw),sp:libm::sinf(pitch),cp:libm::cosf(pitch),rotation,scale:if stretch.is_some(){62.0}else if dog {62.0}else{72.0},
+            side:if stretch.is_some(){HEAD_STRETCH_SIDE}else{HEAD_SIDE},stretch};
         if dog {m.dog(mood);return m;}
         let mut rings=[[v(0.0,0.0,0.0);SIDES];4];
         for (r,(y,rx,rz)) in RINGS.into_iter().enumerate() {
@@ -29,7 +30,7 @@ impl HeadMesh {
                 rings[r][i]=v(rx*libm::sinf(a),y,rz*libm::cosf(a));
             }
         }
-        let skin=match mood {Mood::Happy=>[74,201,205],Mood::Neutral=>[104,164,214],Mood::Sad=>[158,142,208]};
+        let skin=if stretch.is_some(){[243,179,129]}else{match mood {Mood::Happy=>[74,201,205],Mood::Neutral=>[104,164,214],Mood::Sad=>[158,142,208]}};
         for i in 0..SIDES {
             let j=(i+1)%SIDES;
             m.tri(v(0.0,1.0,0.0),rings[0][i],rings[0][j],skin,true);
@@ -48,7 +49,7 @@ impl HeadMesh {
             m.quad(v(x-0.045,0.215,0.72),v(x+0.025,0.215,0.72),
                 v(x+0.025,0.145,0.73),v(x-0.045,0.145,0.73),[245,250,255],false);
         }
-        let nose=v(0.0,-0.07,0.96);
+        let nose=v(0.0,-0.07,if stretch.is_some(){1.13}else{0.96});
         let nl=v(-0.13,-0.16,0.66);let nr=v(0.13,-0.16,0.66);let nt=v(0.0,0.16,0.69);
         m.tri(nt,nl,nose,skin,true);m.tri(nt,nose,nr,skin,true);m.tri(nl,nr,nose,skin,true);
         let ends=match mood {Mood::Happy=>-0.25,Mood::Neutral=>-0.37,Mood::Sad=>-0.46};
@@ -62,7 +63,30 @@ impl HeadMesh {
             m.quad(v(x,y+0.033,z),v(nx,ny+0.033,nz),
                 v(nx,ny-0.033,nz),v(x,y-0.033,z),[18,29,44],false);
         }
+        if stretch.is_some() {m.cartoon_details(skin);}
         m
+    }
+    fn cartoon_details(&mut self,skin:[u8;3]) {
+        // Original cartoon mascot: rounded cap, raised brim, ears and
+        // sculpted moustache. Geometry shares the same deformation field.
+        let cap=[210,48,52];let brim=[166,32,41];let hair=[80,42,31];
+        let mut rim=[v(0.0,0.0,0.0);8];
+        for i in 0..8 {
+            let a=(i as f32+0.5)*core::f32::consts::TAU/8.0;
+            rim[i]=v(0.79*libm::sinf(a),0.67,0.62*libm::cosf(a));
+        }
+        for i in 0..8 {self.tri(v(0.0,1.12,0.0),rim[i],rim[(i+1)%8],cap,true);}
+        self.quad(v(-0.64,0.65,0.42),v(0.64,0.65,0.42),
+            v(0.55,0.49,0.86),v(-0.55,0.49,0.86),brim,true);
+        for s in [-1.0f32,1.0] {
+            let a=v(s*0.68,0.21,0.13);let b=v(s*0.99,0.20,0.12);
+            let c=v(s*0.88,-0.27,0.18);let d=v(s*0.67,-0.23,0.20);
+            let e=v(s*0.83,-0.03,0.35);
+            self.tri(a,b,e,skin,true);self.tri(b,c,e,skin,true);
+            self.tri(c,d,e,skin,true);self.tri(d,a,e,skin,true);
+            self.quad(v(s*0.04,-0.13,0.78),v(s*0.29,-0.15,0.77),
+                v(s*0.40,-0.28,0.74),v(s*0.06,-0.26,0.79),hair,true);
+        }
     }
     fn dog(&mut self,mood:Mood) {
         // A floppy-eared puppy with a true projecting muzzle. All features
@@ -141,15 +165,25 @@ impl HeadMesh {
         let x=p.x*self.cy+p.z*self.sy;let z=p.z*self.cy-p.x*self.sy;
         v(x,p.y*self.cp-z*self.sp,p.y*self.sp+z*self.cp)
     }
+    fn deform(&self,p:Vec3)->Vec3 {
+        let Some(grab)=self.stretch else{return p;};
+        if grab.dx==0 && grab.dy==0 {return p;}
+        let scale=self.scale*4.0/(4.0-p.z);
+        let weight=stretch_weight(232.5+p.x*scale,232.5-p.y*scale,p.z,grab);
+        let dx=grab.dx as f32*weight;let dy=grab.dy as f32*weight;
+        // Deform model vertices before computing normals and perspective.
+        // Keep a slight depth bulge for a tangible elastic effect.
+        v(p.x+dx/scale,p.y-dy/scale,p.z+(dx*dx+dy*dy)*0.000045)
+    }
     fn project(&self,p:Vec3)->Point {
         let scale=self.scale*4.0/(4.0-p.z);
         let x=p.x*scale;let y=-p.y*scale;
         let (x,y)=match self.rotation {90=>(-y,x),180=>(-x,-y),270=>(y,-x),_=>(x,y)};
-        let center=(HEAD_SIDE as f32-1.0)*0.5;
+        let center=(self.side as f32-1.0)*0.5;
         Point{x:(center+x+0.5) as i32,y:(center+y+0.5) as i32,z:(p.z*4096.0) as i32}
     }
     fn tri(&mut self,a:Vec3,b:Vec3,c:Vec3,base:[u8;3],shade:bool) {
-        let (a,b,c)=(self.rotate(a),self.rotate(b),self.rotate(c));
+        let (a,b,c)=(self.rotate(self.deform(a)),self.rotate(self.deform(b)),self.rotate(self.deform(c)));
         let u=v(b.x-a.x,b.y-a.y,b.z-a.z);
         let w=v(c.x-a.x,c.y-a.y,c.z-a.z);
         let mut n=v(u.y*w.z-u.z*w.y,u.z*w.x-u.x*w.z,u.x*w.y-u.y*w.x);
@@ -167,7 +201,7 @@ impl HeadMesh {
         self.tri(a,b,c,color,shade);self.tri(a,c,d,color,shade);
     }
     pub fn raster_strip(&self,y0:usize,rows:usize,pixels:&mut [u8],depth:&mut [i16]) {
-        let size=rows*HEAD_SIDE;
+        let size=rows*self.side;
         pixels[..size*2].fill(0);depth[..size].fill(i16::MIN);
         for t in &self.triangles[..self.count] {
             let [a,b,c]=t.p;
@@ -176,7 +210,7 @@ impl HeadMesh {
             let sign=if area<0 {-1}else{1};
             let denom=area*sign;
             let xmin=a.x.min(b.x).min(c.x).max(0);
-            let xmax=a.x.max(b.x).max(c.x).min(HEAD_SIDE as i32-1);
+            let xmax=a.x.max(b.x).max(c.x).min(self.side as i32-1);
             let ymin=a.y.min(b.y).min(c.y).max(y0 as i32);
             let ymax=a.y.max(b.y).max(c.y).min((y0+rows-1) as i32);
             if xmin>xmax || ymin>ymax {continue;}
@@ -189,7 +223,7 @@ impl HeadMesh {
                 for x in xmin..=xmax {
                     if wa>=0 && wb>=0 && wc>=0 {
                         let z=((wa*a.z+wb*b.z+wc*c.z)/denom) as i16;
-                        let i=(y as usize-y0)*HEAD_SIDE+x as usize;
+                        let i=(y as usize-y0)*self.side+x as usize;
                         if z>=depth[i] {
                             depth[i]=z;pixels[i*2]=color[0];pixels[i*2+1]=color[1];
                         }

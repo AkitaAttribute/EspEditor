@@ -17,7 +17,7 @@ CONFIG_FIELDS = [
     {"key": "rim_px", "label": "Rim thickness (px)", "min": 5, "max": 10},
     {"key": "gap_px", "label": "Segment gap (px)", "min": 0, "max": 12},
     {"key": "rotation", "label": "Display rotation (degrees)", "options": [0, 90, 180, 270]},
-    {"key": "face_mode", "label": "Face mode", "options": ["low_poly", "low_poly_dog", "classic"]},
+    {"key": "face_mode", "label": "Face mode", "options": ["low_poly", "low_poly_dog", "stretch_face", "classic"]},
     {"key": "panel", "label": "Display controller (auto unless forced)", "options": ["auto", "sh8601", "co5300", "force_sh8601", "force_co5300"]},
 ]
 
@@ -63,8 +63,8 @@ def profile(program, nodes):
             raise CompileError(f"Pet configuration: {key} must be an integer between {lo} and {hi}.")
     if c.get("rotation") not in (0,90,180,270) or c.get("panel") not in ("auto","sh8601","co5300","force_sh8601","force_co5300"):
         raise CompileError("Choose rotation 0/90/180/270 and a valid display controller mode.")
-    if c.get("face_mode", CONFIG_DEFAULTS["face_mode"]) not in ("low_poly", "low_poly_dog", "classic"):
-        raise CompileError("Choose low_poly, low_poly_dog or classic face mode.")
+    if c.get("face_mode", CONFIG_DEFAULTS["face_mode"]) not in ("low_poly", "low_poly_dog", "stretch_face", "classic"):
+        raise CompileError("Choose low_poly, low_poly_dog, stretch_face or classic face mode.")
     if c["blink_ms"] > c["segment_ms"]:
         raise CompileError("Blink interval must not exceed segment duration.")
     if c["gap_px"] * c["segments"] >= 1400:
@@ -81,6 +81,7 @@ def rust_parts(c):
     mode = c.get("face_mode", CONFIG_DEFAULTS["face_mode"])
     fields += ", face_3d: " + ("true" if mode != "classic" else "false")
     fields += ", dog_face: " + ("true" if mode == "low_poly_dog" else "false")
+    fields += ", stretch_face: " + ("true" if mode == "stretch_face" else "false")
     fields += ", co5300: " + ("true" if c["panel"] in ("auto","co5300","force_co5300") else "false")
     force = "true" if c["panel"].startswith("force_") else "false"
     init = "    let mut pet = pet_hardware::Hardware::new(_peripherals, pet_logic::Config {" + fields + "}, " + force + ");"

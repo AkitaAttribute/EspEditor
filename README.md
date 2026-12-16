@@ -258,3 +258,5 @@ The display bus now drives GPIO9 chip select in software, uses separate command/
 ### Virtual pet face models
 
 In the Pet configuration node, **Face mode** selects `low_poly` (original 3D head, default), `low_poly_dog` (floppy-eared puppy with a projecting muzzle and mood-dependent expression), or `classic` (original text face). Both 3D models rotate with horizontal and vertical touchscreen drags. Apply the configuration and rebuild/flash to switch models. The dog uses the same bounded strip-local depth renderer and does not require an external model file.
+
+The `stretch_face` option adds a fixed-view, elastic cartoon 3D head inspired by classic interactive title screens. Grab the nose, cheek, or another part of the face and drag to stretch nearby mesh vertices; release to spring back. The head never rotates in this mode, and it uses a slightly larger central rendering region to accommodate deformation. Other pet modes and game rules are unchanged.

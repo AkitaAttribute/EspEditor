@@ -11,8 +11,8 @@ use esp_hal::{
     spi::{Mode, master::{Spi, SpiDma, Config as SpiConfig, Command, Address, DataMode}},
     time::{Instant,Rate},
 };
-use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status,sweep_chunks,HeadDrag,HeadPose,touch_point};
-use super::pet_head::{HeadMesh,HEAD_SIDE,HEAD_LEFT,HEAD_ROWS};
+use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status,sweep_chunks,HeadDrag,HeadPose,FaceStretch,StretchPose,touch_point};
+use super::pet_head::{HeadMesh,HEAD_SIDE,HEAD_STRETCH_SIDE,HEAD_ROWS};
 use esp_println::println;
 
 const W: usize = 466;
@@ -52,6 +52,8 @@ pub struct Hardware {
     button_drawn: bool,
     head_drag: HeadDrag,
     last_pose: Option<HeadPose>,
+    stretch: FaceStretch,
+    last_stretch: Option<StretchPose>,
     _power: Output<'static>,
     _reset: Output<'static>,
     game: Game,
@@ -294,7 +296,7 @@ impl Hardware {
             Err(e)=>{println!("[pet] Battery ADC calibration unavailable: {:?}",e);None}
         };
         let mut game=Game::new(c,now());let frame=game.update(now());
-        let mut hw=Self{spi,touch,button,button_drawn:false,head_drag:HeadDrag::default(),last_pose:None,_power:power,_reset:reset,game,frame,last:None,
+        let mut hw=Self{spi,touch,button,button_drawn:false,head_drag:HeadDrag::default(),last_pose:None,stretch:FaceStretch::default(),last_stretch:None,_power:power,_reset:reset,game,frame,last:None,
             last_overlay:None,touch_indicator:PressIndicator::default(),
             battery_adc,supply_mv:None,last_battery_ms:None,
             button_edge:Debounce::default(),touch_edge:Debounce::default(),last_input_ms:None,inputs_ready:false,last_heartbeat:0,co5300};
@@ -354,7 +356,8 @@ impl Hardware {
                     let (lx,ly)=logical_pixel(x,y,self.game.config.rotation);
                     (lx as i32,ly as i32)
                 });
-                self.head_drag.sample(point);
+                if self.game.config.stretch_face {self.stretch.sample(point,time);}
+                else {self.head_drag.sample(point);}
             }
             let edge=self.touch_edge.sample(touched,time);
             self.touch_indicator.sample(self.touch_edge.held(),time);
@@ -444,16 +447,18 @@ impl Hardware {
             }
         }
     }
-    fn draw_head(&mut self,pose:HeadPose,mood:Mood,rotation:u16) {
-        let mesh=HeadMesh::new(pose,mood,rotation,self.game.config.dog_face);
-        let mut pixels=[0u8;HEAD_SIDE*HEAD_ROWS*2];
-        let mut depth=[i16::MIN;HEAD_SIDE*HEAD_ROWS];
-        for y in (0..HEAD_SIDE).step_by(HEAD_ROWS) {
+    fn draw_head(&mut self,pose:HeadPose,mood:Mood,rotation:u16,stretch:Option<StretchPose>) {
+        let mesh=HeadMesh::new(pose,mood,rotation,self.game.config.dog_face,stretch);
+        let side=if stretch.is_some(){HEAD_STRETCH_SIDE}else{HEAD_SIDE};
+        let left=(W-side)/2;
+        let mut pixels=[0u8;HEAD_STRETCH_SIDE*HEAD_ROWS*2];
+        let mut depth=[i16::MIN;HEAD_STRETCH_SIDE*HEAD_ROWS];
+        for y in (0..side).step_by(HEAD_ROWS) {
             self.input();
-            let rows=HEAD_ROWS.min(HEAD_SIDE-y);
+            let rows=HEAD_ROWS.min(side-y);
             mesh.raster_strip(y,rows,&mut pixels,&mut depth);
-            region(&mut self.spi,HEAD_LEFT,HEAD_LEFT+y,HEAD_SIDE,rows,self.co5300,
-                &pixels[..HEAD_SIDE*rows*2]);
+            region(&mut self.spi,left,left+y,side,rows,self.co5300,
+                &pixels[..side*rows*2]);
         }
     }
     // Model frames only touch the central rectangle. Status overlays get
@@ -480,8 +485,10 @@ impl Hardware {
         // Snapshot the visible frame; input may change live state during DMA.
         // Any new state is rendered on the next pass, never cached prematurely.
         let frame=self.frame;
-        let pose=self.head_drag.pose;
-        let pose_dirty=self.game.config.face_3d && self.last_pose!=Some(pose);
+        let stretchy=self.game.config.stretch_face;
+        let pose=if stretchy {HeadPose::default()}else{self.head_drag.pose};
+        let stretch=if stretchy {Some(self.stretch.visual(now()))}else{None};
+        let pose_dirty=self.game.config.face_3d && (self.last_pose!=Some(pose) || self.last_stretch!=stretch);
         let overlay=self.overlay(now());
         let touch_pending=self.touch_indicator.take_pending();
         let changed=self.last!=Some(frame);
@@ -526,8 +533,9 @@ impl Hardware {
                 }
             }
             if full || mood_dirty || pose_dirty {
-                self.draw_head(pose,frame.mood,cfg.rotation);
+                self.draw_head(pose,frame.mood,cfg.rotation,stretch);
                 self.last_pose=Some(pose);
+                self.last_stretch=stretch;
             }
         }
         self.last=Some(frame);

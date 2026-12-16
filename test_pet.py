@@ -158,7 +158,7 @@ class PetTests(SimpleTestCase):
     def test_low_poly_face_mode_and_legacy_flows(self):
         rust=compile_flow(SAMPLE)
         self.assertIn("face_3d: true",rust)
-        self.assertIn("HeadMesh::new(pose,mood,rotation,self.game.config.dog_face)",rust)
+        self.assertIn("HeadMesh::new(pose,mood,rotation,self.game.config.dog_face,stretch)",rust)
         self.assertIn("mesh.raster_strip",rust)
         self.assertIn("self.head_drag.sample(point)",rust)
         self.assertIn("let mut report=[0u8;5]",rust)
@@ -182,3 +182,17 @@ class PetTests(SimpleTestCase):
         self.assertIn("face_3d: true, dog_face: false",compile_flow(SAMPLE))
         data["face_mode"]="classic"
         self.assertIn("face_3d: false, dog_face: false",compile_flow(other))
+
+    def test_stretch_face_mode(self):
+        other=deepcopy(SAMPLE)
+        data=next(n for n in other["nodes"] if n["type"]=="pet_config")["data"]
+        data["face_mode"]="stretch_face"
+        rust=compile_flow(other)
+        self.assertIn("face_3d: true, dog_face: false, stretch_face: true",rust)
+        self.assertIn("self.stretch.sample(point,time)",rust)
+        self.assertIn("if stretchy {HeadPose::default()}",rust)
+        self.assertIn("self.stretch.visual(now())",rust)
+        self.assertIn("self.last_stretch!=stretch",rust)
+        self.assertIn("self.rotate(self.deform(a))",rust)
+        self.assertIn("HEAD_STRETCH_SIDE:usize=246",rust)
+        self.assertIn("stretch_face: false",compile_flow(SAMPLE))
