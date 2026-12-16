@@ -14,6 +14,104 @@ pub struct Config {
     pub co5300: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FaceMode {Classic,Head,Dog,Dinosaur}
+impl FaceMode {
+    pub fn next(self,right:bool)->Self {
+        use FaceMode::*;
+        match (self,right) {
+            (Classic,true)|(Dog,false)=>Head,
+            (Head,true)|(Dinosaur,false)=>Dog,
+            (Dog,true)|(Classic,false)=>Dinosaur,
+            (Dinosaur,true)|(Head,false)=>Classic,
+        }
+    }
+}
+impl Config {
+    pub fn face_mode(self)->FaceMode {
+        if self.stretch_face {FaceMode::Dinosaur}
+        else if self.dog_face {FaceMode::Dog}
+        else if self.face_3d {FaceMode::Head}
+        else {FaceMode::Classic}
+    }
+    pub fn set_face_mode(&mut self,mode:FaceMode) {
+        self.face_3d=mode!=FaceMode::Classic;
+        self.dog_face=mode==FaceMode::Dog;
+        self.stretch_face=mode==FaceMode::Dinosaur;
+    }
+}
+pub const SELECT_HIDDEN_MS:u64=1000;
+pub const SELECT_DRAW_MS:u64=2000;
+pub const SELECT_BANDS:u16=480;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum SelectAction {None,Comfort,Enter,Exit,Next,Previous}
+#[derive(Default)]
+pub struct FaceSelector {
+    pub active:bool,hold:Option<u64>,consumed:bool,
+    contact:bool,anchor:Option<(i32,i32)>,last:Option<(i32,i32)>,
+}
+impl FaceSelector {
+    pub fn holding(&self)->bool {self.hold.is_some()}
+    pub fn blocks_face(&self)->bool {self.active || self.holding()}
+    pub fn button(&mut self,down:bool,time:u64)->SelectAction {
+        if down {
+            let start=*self.hold.get_or_insert(time);
+            if !self.consumed && time.saturating_sub(start)>=SELECT_HIDDEN_MS+SELECT_DRAW_MS {
+                self.consumed=true;
+                self.active=!self.active;
+                self.anchor=None;
+                return if self.active {SelectAction::Enter}else{SelectAction::Exit};
+            }
+        } else if let Some(start)=self.hold.take() {
+            let short=!self.consumed && !self.active && time.saturating_sub(start)<SELECT_HIDDEN_MS;
+            self.consumed=false;
+            self.anchor=None;
+            if short {return SelectAction::Comfort;}
+        }
+        SelectAction::None
+    }
+    pub fn progress(&self,time:u64)->u16 {
+        let base=if self.active {SELECT_BANDS}else{0};
+        if self.consumed {return base;}
+        if let Some(start)=self.hold {
+            let elapsed=time.saturating_sub(start).saturating_sub(SELECT_HIDDEN_MS).min(SELECT_DRAW_MS);
+            let count=(elapsed*u64::from(SELECT_BANDS)/SELECT_DRAW_MS) as u16;
+            if self.active {SELECT_BANDS-count}else{count}
+        }else{base}
+    }
+    pub fn unlock_hit(x:i32,y:i32)->bool {(207..=259).contains(&x)&&(365..=419).contains(&y)}
+    pub fn touch(&mut self,point:Option<(i32,i32)>,touched:bool)->SelectAction {
+        if touched {
+            if !self.contact {
+                self.contact=true;
+                self.anchor=if self.active && !self.holding(){point}else{None};
+            }
+            if let Some(p)=point {self.last=Some(p);}
+            if !self.active || self.holding() {self.anchor=None;return SelectAction::None;}
+            if let (Some((sx,sy)),Some((x,y)))=(self.anchor,point) {
+                let dx=x-sx;let dy=y-sy;
+                if !Self::unlock_hit(sx,sy) && dx.abs()>=45 && dx.abs()>dy.abs() {
+                    self.anchor=None;
+                    return if dx>0 {SelectAction::Next}else{SelectAction::Previous};
+                }
+            }
+        } else {
+            self.contact=false;
+            let anchor=self.anchor.take();
+            let last=self.last.take();
+            if self.active && !self.holding() {
+                if let (Some((sx,sy)),Some((x,y)))=(anchor,last) {
+                    if Self::unlock_hit(sx,sy) && Self::unlock_hit(x,y) &&
+                        (x-sx).abs()<24 && (y-sy).abs()<24 {
+                        self.active=false;
+                        return SelectAction::Exit;
+                    }
+                }
+            }
+        }
+        SelectAction::None
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mood { Happy, Neutral, Sad }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frame {
@@ -247,6 +345,45 @@ mod tests {
             assert!((previous-span).abs()<0.00001);
         }
         assert!(sweep_chunks(core::f32::consts::TAU/5.0,radius)>90);
+    }
+    #[test] fn selector_timing_and_cancel() {
+        let mut s=FaceSelector::default();
+        assert_eq!(s.button(true,10),SelectAction::None);
+        assert!(s.blocks_face());assert_eq!(s.progress(1009),0);
+        assert_eq!(s.progress(2010),SELECT_BANDS/2);
+        assert_eq!(s.button(false,2010),SelectAction::None);
+        assert_eq!(s.progress(2010),0);assert!(!s.blocks_face());
+        s.button(true,3000);
+        assert_eq!(s.button(true,5999),SelectAction::None);
+        assert_eq!(s.button(true,6000),SelectAction::Enter);
+        assert_eq!(s.progress(6000),SELECT_BANDS);
+        assert_eq!(s.button(true,10000),SelectAction::None);
+        s.button(false,10001);s.button(true,11000);
+        assert_eq!(s.progress(11999),SELECT_BANDS);
+        assert_eq!(s.progress(13000),SELECT_BANDS/2);
+        assert_eq!(s.button(true,14000),SelectAction::Exit);
+        assert_eq!(s.progress(14000),0);
+        s.button(false,14010);assert!(!s.blocks_face());
+        s.button(true,15000);assert_eq!(s.button(false,15100),SelectAction::Comfort);
+    }
+    #[test] fn selector_swipes_and_icon() {
+        let mut s=FaceSelector::default();
+        s.button(true,0);s.button(true,3000);s.button(false,3010);
+        assert_eq!(s.touch(Some((120,220)),true),SelectAction::None);
+        assert_eq!(s.touch(Some((190,220)),true),SelectAction::Next);
+        assert_eq!(s.touch(Some((300,220)),true),SelectAction::None);
+        s.touch(None,false);
+        s.touch(Some((300,220)),true);
+        assert_eq!(s.touch(Some((230,225)),true),SelectAction::Previous);
+        s.touch(None,false);
+        s.touch(Some((233,390)),true);
+        assert_eq!(s.touch(None,false),SelectAction::Exit);
+        assert!(!s.active);
+        let mut c=cfg();c.set_face_mode(FaceMode::Dinosaur);
+        assert_eq!(c.face_mode(),FaceMode::Dinosaur);
+        assert_eq!(c.face_mode().next(true),FaceMode::Classic);
+        assert_eq!(FaceMode::Classic.next(false),FaceMode::Dinosaur);
+        c.set_face_mode(FaceMode::Dog);assert!(c.face_3d && c.dog_face && !c.stretch_face);
     }
     #[test] fn face_stretch_grabs_locally_and_springs_back() {
         let mut s=FaceStretch::default();

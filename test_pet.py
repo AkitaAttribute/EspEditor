@@ -137,7 +137,7 @@ class PetTests(SimpleTestCase):
         self.assertIn("self.button_edge.sample(down,time)",rust)
         self.assertIn("touch:self.touch_indicator.visible(time)",rust)
         self.assertIn("region(&mut self.spi,x0,y0,SIDE,SIDE,self.co5300,&pixels)",rust)
-        self.assertIn("let live_overlay=Overlay{button:self.button_drawn,..overlay}",rust)
+        self.assertIn("let live_overlay=Overlay{button:self.button_drawn,selection:self.selector_drawn,unlock:self.unlock_drawn,..overlay}",rust)
         input_body=rust.split("pub fn input(&mut self) {",1)[1].split("fn apply_comfort",1)[0]
         self.assertLess(input_body.index("if down!=self.button_drawn"),input_body.index("time.saturating_sub(last)<5)"))
 
@@ -158,7 +158,7 @@ class PetTests(SimpleTestCase):
     def test_low_poly_face_mode_and_legacy_flows(self):
         rust=compile_flow(SAMPLE)
         self.assertIn("face_3d: true",rust)
-        self.assertIn("HeadMesh::new(pose,mood,rotation,self.game.config.dog_face,stretch)",rust)
+        self.assertIn("HeadMesh::new(pose,mood,rotation,dog,stretch)",rust)
         self.assertIn("mesh.raster_strip",rust)
         self.assertIn("self.head_drag.sample(point)",rust)
         self.assertIn("let mut report=[0u8;5]",rust)
@@ -204,3 +204,13 @@ class PetTests(SimpleTestCase):
         self.assertIn("const MAX_TRIANGLES:usize=384",rust)
         self.assertIn("struct Point {x:i16,y:i16,z:i16}",rust)
         self.assertNotIn("fn cartoon_details",rust)
+
+    def test_physical_hold_face_selection(self):
+        rust=compile_flow(SAMPLE)
+        for text in ("SELECT_HIDDEN_MS:u64=1000","SELECT_DRAW_MS:u64=2000",
+                     "self.selector.button(self.button_edge.held(),time)",
+                     "self.selector.touch(point,touched)", "self.selector.progress(time)",
+                     "self.game.config.set_face_mode(mode)", "if !inhibit && self.game.config.face_3d",
+                     "selection_pixel(lx,ly,self.selector_drawn)", "self.draw_status_rect(212,372,42,42",
+                     "if mode_dirty && !full {self.clear_face();}", "self.last_mode=Some(mode)"):
+            self.assertIn(text,rust)

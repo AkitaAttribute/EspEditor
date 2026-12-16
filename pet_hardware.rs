@@ -11,7 +11,7 @@ use esp_hal::{
     spi::{Mode, master::{Spi, SpiDma, Config as SpiConfig, Command, Address, DataMode}},
     time::{Instant,Rate},
 };
-use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status,sweep_chunks,HeadDrag,HeadPose,FaceStretch,StretchPose,touch_point};
+use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status,sweep_chunks,HeadDrag,HeadPose,FaceStretch,StretchPose,touch_point,FaceMode,FaceSelector,SelectAction,SELECT_BANDS};
 use super::pet_head::{HeadMesh,HEAD_SIDE,HEAD_STRETCH_SIDE,HEAD_ROWS};
 use esp_println::println;
 
@@ -24,13 +24,16 @@ const TAU: f32 = core::f32::consts::TAU;
 
 const DIM: u16 = 0x3186;
 const CYAN: u16 = 0x07ff;
+const SELECT_BLUE:u16=0x249f;
+const SELECT_OUTER:f32=214.0;
+const SELECT_INNER:f32=210.0;
 const AMBER: u16 = 0xfd20;
 const RED: u16 = 0xf800;
 type BatteryAdc = (Adc<'static,ADC1<'static>,Blocking>,
     AdcPin<GPIO4<'static>,ADC1<'static>,AdcCalCurve<ADC1<'static>>>);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Overlay { button: bool, touch: bool, power: PowerStatus }
+struct Overlay { button: bool, touch: bool, power: PowerStatus, selection:u16, unlock:bool }
 impl Overlay {
     // Coordinates follow the logical screen rotation, including strip culling.
     fn dirty_strip(self, old: Self, y: usize, rows: usize, rotation: u16) -> bool {
@@ -54,6 +57,11 @@ pub struct Hardware {
     last_pose: Option<HeadPose>,
     stretch: FaceStretch,
     last_stretch: Option<StretchPose>,
+    selector:FaceSelector,
+    selector_drawn:u16,
+    unlock_drawn:bool,
+    touch_inhibit:bool,
+    last_mode:Option<FaceMode>,
     _power: Output<'static>,
     _reset: Output<'static>,
     game: Game,
@@ -167,9 +175,11 @@ fn logical_pixel(x:usize,y:usize,rotation:u16)->(usize,usize) {
 // Small even-aligned physical rectangle covering an angular band.
 // Its bounds include both radii, cardinal extrema and a two-pixel margin.
 fn arc_rect(cfg:Config,a:f32,b:f32)->(usize,usize,usize,usize) {
+    let outer=(W as f32-1.0)*0.5-1.0;
+    arc_bounds(cfg.rotation,a,b,outer-cfg.rim_px as f32,outer)
+}
+fn arc_bounds(rotation:u16,a:f32,b:f32,inner:f32,outer:f32)->(usize,usize,usize,usize) {
     let center=(W as f32-1.0)*0.5;
-    let outer=center-1.0;
-    let inner=outer-cfg.rim_px as f32;
     let (mut min_x,mut min_y)=(W as f32,W as f32);
     let (mut max_x,mut max_y)=(0.0f32,0.0f32);
     for angle in [a,b,0.0,TAU*0.25,TAU*0.5,TAU*0.75,TAU] {
@@ -177,7 +187,7 @@ fn arc_rect(cfg:Config,a:f32,b:f32)->(usize,usize,usize,usize) {
         for radius in [inner,outer] {
             let x=center+radius*libm::sinf(angle);
             let y=center-radius*libm::cosf(angle);
-            let (px,py)=match cfg.rotation {
+            let (px,py)=match rotation {
                 90=>(W as f32-1.0-y,x),180=>(W as f32-1.0-x,W as f32-1.0-y),
                 270=>(y,W as f32-1.0-x),_=>(x,y),
             };
@@ -296,7 +306,7 @@ impl Hardware {
             Err(e)=>{println!("[pet] Battery ADC calibration unavailable: {:?}",e);None}
         };
         let mut game=Game::new(c,now());let frame=game.update(now());
-        let mut hw=Self{spi,touch,button,button_drawn:false,head_drag:HeadDrag::default(),last_pose:None,stretch:FaceStretch::default(),last_stretch:None,_power:power,_reset:reset,game,frame,last:None,
+        let mut hw=Self{spi,touch,button,button_drawn:false,head_drag:HeadDrag::default(),last_pose:None,stretch:FaceStretch::default(),last_stretch:None,selector:FaceSelector::default(),selector_drawn:0,unlock_drawn:false,touch_inhibit:false,last_mode:None,_power:power,_reset:reset,game,frame,last:None,
             last_overlay:None,touch_indicator:PressIndicator::default(),
             battery_adc,supply_mv:None,last_battery_ms:None,
             button_edge:Debounce::default(),touch_edge:Debounce::default(),last_input_ms:None,inputs_ready:false,last_heartbeat:0,co5300};
@@ -335,7 +345,7 @@ impl Hardware {
     }
     fn overlay(&self, time:u64) -> Overlay {
         Overlay { button:self.button_drawn, touch:self.touch_indicator.visible(time),
-            power:self.supply_mv.map(power_status).unwrap_or(PowerStatus::Unknown) }
+            power:self.supply_mv.map(power_status).unwrap_or(PowerStatus::Unknown),selection:self.selector_drawn,unlock:self.unlock_drawn }
     }
     pub fn input(&mut self) {
         let time=now();
@@ -343,31 +353,89 @@ impl Hardware {
         // The raw button is sampled at every service point, independently of
         // I2C polling. Transfer its own tiny rectangle on either edge.
         let down=self.button.is_low();
-        let press=self.button_edge.sample(down,time);
+        self.button_edge.sample(down,time);
         if down!=self.button_drawn {self.draw_button(down);}
-        if press {self.apply_comfort(time);}
-        if self.last_input_ms.is_some_and(|last|time.saturating_sub(last)<5) {return;}
+        let action=self.selector.button(self.button_edge.held(),time);
+        self.selection_action(action,time);
+        if self.last_input_ms.is_some_and(|last|time.saturating_sub(last)<5) {self.service_selection(time);return;}
         self.last_input_ms=Some(time);
         let mut report=[0u8;5];
         let tap=if self.touch.write_read(0x38u8,&[0x02],&mut report).is_ok() {
             let touched=(report[0]&0x0f)!=0;
-            if self.game.config.face_3d {
-                let point=touch_point(report).map(|(x,y)| {
-                    let (lx,ly)=logical_pixel(x,y,self.game.config.rotation);
-                    (lx as i32,ly as i32)
-                });
+            let point=touch_point(report).map(|(x,y)| {
+                let (lx,ly)=logical_pixel(x,y,self.game.config.rotation);
+                (lx as i32,ly as i32)
+            });
+            let blocked=self.selector.blocks_face();
+            if blocked && touched {self.touch_inhibit=true;}
+            let action=self.selector.touch(point,touched);
+            self.selection_action(action,time);
+            let inhibit=blocked || self.touch_inhibit || self.selector.blocks_face();
+            if !touched {self.touch_inhibit=false;}
+            if !inhibit && self.game.config.face_3d {
                 if self.game.config.stretch_face {self.stretch.sample(point,time);}
                 else {self.head_drag.sample(point);}
+            }else{
+                self.head_drag.sample(None);
+                if blocked {self.stretch=FaceStretch::default();}
             }
             let edge=self.touch_edge.sample(touched,time);
             self.touch_indicator.sample(self.touch_edge.held(),time);
-            edge
+            edge && !inhibit
         } else {
             self.touch_edge.missing_report();
             self.head_drag.sample(None);
             false
         };
         if tap {self.apply_comfort(time);}
+        self.service_selection(time);
+    }
+    fn selection_action(&mut self,action:SelectAction,time:u64) {
+        match action {
+            SelectAction::None=>{},
+            SelectAction::Comfort=>self.apply_comfort(time),
+            SelectAction::Enter|SelectAction::Exit=>{
+                self.head_drag.sample(None);
+                self.stretch=FaceStretch::default();
+                self.touch_inhibit=self.touch_edge.held();
+            },
+            SelectAction::Next|SelectAction::Previous=>{
+                let mode=self.game.config.face_mode().next(action==SelectAction::Next);
+                self.game.config.set_face_mode(mode);
+                self.head_drag=HeadDrag::default();
+                self.stretch=FaceStretch::default();
+            }
+        }
+    }
+    fn service_selection(&mut self,time:u64) {
+        // Independent angular updates: no full-screen redraw, no timer reset.
+        // Bound work per input service so cancellation cannot starve touch.
+        let target=self.selector.progress(time);
+        let rotation=self.game.config.rotation;
+        let span=TAU/f32::from(SELECT_BANDS);
+        let mut pixels=[0u8;24*24*2];
+        for _ in 0..24 {
+            let old=self.selector_drawn;
+            if old==target {break;}
+            let next=if old<target {old+1}else{old-1};
+            let band=old.min(next);
+            let (x0,y0,width,rows)=arc_bounds(rotation,f32::from(band)*span,
+                f32::from(band+1)*span,SELECT_INNER,SELECT_OUTER);
+            for row in 0..rows {
+                for col in 0..width {
+                    let (lx,ly)=logical_pixel(x0+col,y0+row,rotation);
+                    let bytes=selection_pixel(lx,ly,next).unwrap_or(0).to_be_bytes();
+                    let i=(row*width+col)*2;pixels[i]=bytes[0];pixels[i+1]=bytes[1];
+                }
+            }
+            region(&mut self.spi,x0,y0,width,rows,self.co5300,&pixels[..width*rows*2]);
+            self.selector_drawn=next;
+        }
+        if self.unlock_drawn!=self.selector.active {
+            self.unlock_drawn=self.selector.active;
+            let overlay=self.overlay(time);
+            self.draw_status_rect(212,372,42,42,self.frame,overlay);
+        }
     }
     fn apply_comfort(&mut self,time:u64) {
         self.frame=self.game.update(time);
@@ -430,7 +498,8 @@ impl Hardware {
                 for row in 0..rows {
                     for col in 0..width {
                         let (lx,ly)=logical_pixel(x0+col,y0+row,cfg.rotation);
-                        let color=if let Some((pixel_slot,angle))=ring_sample(lx,ly,cfg) {
+                        let color=if let Some(c)=selection_pixel(lx,ly,self.selector_drawn) {c}
+                        else if let Some((pixel_slot,angle))=ring_sample(lx,ly,cfg) {
                             // Rectangles overlap; preserve the exact current
                             // angular frontier, including neighboring slots.
                             let reached=pixel_slot<slot ||
@@ -447,8 +516,18 @@ impl Hardware {
             }
         }
     }
-    fn draw_head(&mut self,pose:HeadPose,mood:Mood,rotation:u16,stretch:Option<StretchPose>) {
-        let mesh=HeadMesh::new(pose,mood,rotation,self.game.config.dog_face,stretch);
+    fn clear_face(&mut self) {
+        let side=HEAD_STRETCH_SIDE;
+        let left=(W-side)/2;
+        let pixels=[0u8;HEAD_STRETCH_SIDE*HEAD_ROWS*2];
+        for y in (0..side).step_by(HEAD_ROWS) {
+            self.input();
+            let rows=HEAD_ROWS.min(side-y);
+            region(&mut self.spi,left,left+y,side,rows,self.co5300,&pixels[..side*rows*2]);
+        }
+    }
+    fn draw_head(&mut self,pose:HeadPose,mood:Mood,rotation:u16,stretch:Option<StretchPose>,dog:bool) {
+        let mesh=HeadMesh::new(pose,mood,rotation,dog,stretch);
         let side=if stretch.is_some(){HEAD_STRETCH_SIDE}else{HEAD_SIDE};
         let left=(W-side)/2;
         let mut pixels=[0u8;HEAD_STRETCH_SIDE*HEAD_ROWS*2];
@@ -469,7 +548,7 @@ impl Hardware {
             90=>(W-y-h,x,h,w),180=>(W-x-w,W-y-h,w,h),
             270=>(y,W-x-w,h,w),_=>(x,y,w,h),
         };
-        let mut pixels=[0u8;52*24*2];
+        let mut pixels=[0u8;52*42*2];
         for row in 0..rows {
             for col in 0..width {
                 let (lx,ly)=logical_pixel(x0+col,y0+row,cfg.rotation);
@@ -485,20 +564,23 @@ impl Hardware {
         // Snapshot the visible frame; input may change live state during DMA.
         // Any new state is rendered on the next pass, never cached prematurely.
         let frame=self.frame;
-        let stretchy=self.game.config.stretch_face;
+        let cfg=self.game.config;
+        let mode=cfg.face_mode();
+        let mode_dirty=self.last_mode!=Some(mode);
+        let stretchy=cfg.stretch_face;
         let pose=if stretchy {HeadPose::default()}else{self.head_drag.pose};
         let stretch=if stretchy {Some(self.stretch.visual(now()))}else{None};
-        let pose_dirty=self.game.config.face_3d && (self.last_pose!=Some(pose) || self.last_stretch!=stretch);
+        let pose_dirty=cfg.face_3d && (self.last_pose!=Some(pose) || self.last_stretch!=stretch);
         let overlay=self.overlay(now());
         let touch_pending=self.touch_indicator.take_pending();
         let changed=self.last!=Some(frame);
         let full=self.last.is_none() || self.last_overlay.is_none();
-        if !changed && !pose_dirty && self.last_overlay==Some(overlay){
+        if !changed && !pose_dirty && !mode_dirty && self.last_overlay==Some(overlay){
             if touch_pending {self.touch_indicator.presented(now());}
             return;
         }
-        let cfg=self.game.config;
         if let Some(old)=self.last {self.sweep_ring(old,frame,cfg);}
+        if mode_dirty && !full {self.clear_face();}
         let mood_dirty=self.last.is_some_and(|old|old.mood!=frame.mood);
         let mut pixels=[0u8;BYTES];
         // Ring changes have already been sent in angular order. Only refresh
@@ -508,11 +590,11 @@ impl Hardware {
             let rows=ROWS.min(W-y);
             if cfg.face_3d && !full {continue;}
             let face_half=if cfg.rotation==90 || cfg.rotation==270 {66}else{42};
-            let face_dirty=mood_dirty && y<W/2+face_half && y+rows>W/2-face_half;
+            let face_dirty=(mood_dirty || mode_dirty) && y<W/2+face_half && y+rows>W/2-face_half;
             if !full && !face_dirty && self.last_overlay.is_some_and(|old| !overlay.dirty_strip(old,y,rows,cfg.rotation)) {continue;}
             // A button edge may have been drawn by input() above. Do not
             // overwrite it with the older full-frame snapshot.
-            let live_overlay=Overlay{button:self.button_drawn,..overlay};
+            let live_overlay=Overlay{button:self.button_drawn,selection:self.selector_drawn,unlock:self.unlock_drawn,..overlay};
             for row in 0..rows {
                 for x in 0..W {
                     let (lx,ly)=logical_pixel(x,y+row,cfg.rotation);
@@ -532,14 +614,15 @@ impl Hardware {
                     self.draw_status_rect(208,28,52,24,frame,overlay);
                 }
             }
-            if full || mood_dirty || pose_dirty {
-                self.draw_head(pose,frame.mood,cfg.rotation,stretch);
+            if full || mood_dirty || pose_dirty || mode_dirty {
+                self.draw_head(pose,frame.mood,cfg.rotation,stretch,cfg.dog_face);
                 self.last_pose=Some(pose);
                 self.last_stretch=stretch;
             }
         }
         self.last=Some(frame);
-        self.last_overlay=Some(Overlay{button:self.button_drawn,..overlay});
+        self.last_mode=Some(mode);
+        self.last_overlay=Some(Overlay{button:self.button_drawn,selection:self.selector_drawn,unlock:self.unlock_drawn,..overlay});
         if touch_pending {self.touch_indicator.presented(now());}
     }
 }
@@ -592,7 +675,31 @@ fn battery_pixel(x:usize,y:usize,power:PowerStatus)->Option<u16> {
     }
     None
 }
+fn selection_pixel(x:usize,y:usize,progress:u16)->Option<u16> {
+    let center=(W as f32-1.0)*0.5;
+    let dx=x as f32-center;let dy=y as f32-center;
+    let r2=dx*dx+dy*dy;
+    if r2<SELECT_INNER*SELECT_INNER || r2>SELECT_OUTER*SELECT_OUTER {return None;}
+    let angle=(libm::atan2f(dx,-dy)+TAU)%TAU;
+    if progress!=0 && (progress==SELECT_BANDS || angle<TAU*f32::from(progress)/f32::from(SELECT_BANDS)) {Some(SELECT_BLUE)}else{Some(0)}
+}
+fn unlock_pixel(x:usize,y:usize)->Option<u16> {
+    // White open padlock, centered below the default face orientation.
+    let x=x as i32-233;let y=y as i32-392;
+    let body=x.abs()<=12 && (0..=15).contains(&y);
+    let border=body && (x.abs()>=10 || y<=2 || y>=13);
+    let key=x.abs()<=1 && (5..=10).contains(&y);
+    let shackle_r=x*x+(y+8)*(y+8);
+    let shackle=(64..=121).contains(&shackle_r) && y<=-8;
+    let stem=(-11..=-8).contains(&x) && (-8..=1).contains(&y);
+    let open=(8..=11).contains(&x) && (-8..=-4).contains(&y);
+    if border||key||shackle||stem||open {Some(WHITE)}else{None}
+}
 fn pixel(x:usize,y:usize,frame:Frame,cfg:Config,overlay:Overlay)->u16 {
+    if let Some(c)=selection_pixel(x,y,overlay.selection) {return c;}
+    if overlay.unlock {
+        if let Some(c)=unlock_pixel(x,y) {return c;}
+    }
     if let Some(c)=indicator_pixel(x,y,90,overlay.button,AMBER) {return c;}
     if let Some(c)=indicator_pixel(x,y,375,overlay.touch,CYAN) {return c;}
     if let Some(c)=battery_pixel(x,y,overlay.power) {return c;}
