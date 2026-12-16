@@ -14,13 +14,14 @@ fn v(x:f32,y:f32,z:f32)->Vec3 {Vec3{x,y,z}}
 struct Point {x:i32,y:i32,z:i32}
 #[derive(Clone,Copy,Default)]
 struct Triangle {p:[Point;3],color:u16}
-pub struct HeadMesh {triangles:[Triangle;MAX_TRIANGLES],count:usize,sy:f32,cy:f32,sp:f32,cp:f32,rotation:u16}
+pub struct HeadMesh {triangles:[Triangle;MAX_TRIANGLES],count:usize,sy:f32,cy:f32,sp:f32,cp:f32,rotation:u16,scale:f32}
 impl HeadMesh {
-    pub fn new(pose:HeadPose,mood:Mood,rotation:u16)->Self {
+    pub fn new(pose:HeadPose,mood:Mood,rotation:u16,dog:bool)->Self {
         let yaw=pose.yaw as f32*core::f32::consts::PI/1800.0;
         let pitch=pose.pitch as f32*core::f32::consts::PI/1800.0;
         let mut m=Self{triangles:[Triangle::default();MAX_TRIANGLES],count:0,
-            sy:libm::sinf(yaw),cy:libm::cosf(yaw),sp:libm::sinf(pitch),cp:libm::cosf(pitch),rotation};
+            sy:libm::sinf(yaw),cy:libm::cosf(yaw),sp:libm::sinf(pitch),cp:libm::cosf(pitch),rotation,scale:if dog {62.0}else{72.0}};
+        if dog {m.dog(mood);return m;}
         let mut rings=[[v(0.0,0.0,0.0);SIDES];4];
         for (r,(y,rx,rz)) in RINGS.into_iter().enumerate() {
             for i in 0..SIDES {
@@ -63,12 +64,85 @@ impl HeadMesh {
         }
         m
     }
+    fn dog(&mut self,mood:Mood) {
+        // A floppy-eared puppy with a true projecting muzzle. All features
+        // are model-space geometry and rotate/occlude with the skull.
+        let fur=[202,142,83];
+        let ear=[124,76,43];
+        let cream=[248,219,172];
+        let dark=[29,21,25];
+        let mut rings=[[v(0.0,0.0,0.0);SIDES];3];
+        for (r,(y,rx,rz)) in [(0.62,0.55,0.50),(0.17,0.74,0.67),(-0.50,0.58,0.53)].into_iter().enumerate() {
+            for i in 0..SIDES {
+                let a=(i as f32+0.5)*core::f32::consts::TAU/SIDES as f32;
+                rings[r][i]=v(rx*libm::sinf(a),y,rz*libm::cosf(a));
+            }
+        }
+        for i in 0..SIDES {
+            let j=(i+1)%SIDES;
+            self.tri(v(0.0,0.86,0.0),rings[0][i],rings[0][j],fur,true);
+            for r in 0..2 {
+                self.quad(rings[r][i],rings[r+1][i],rings[r+1][j],rings[r][j],fur,true);
+            }
+            self.tri(v(0.0,-0.72,0.0),rings[2][j],rings[2][i],cream,true);
+        }
+        for side in [-1.0f32,1.0] {
+            // Solid ear wedges; happy ears are slightly perkier, sad ears droop.
+            let tip_y=match mood {Mood::Happy=>-0.39,Mood::Neutral=>-0.49,Mood::Sad=>-0.62};
+            let a=v(side*0.45,0.52,0.30);
+            let b=v(side*0.97,0.39,0.22);
+            let c=v(side*0.83,tip_y,0.24);
+            let d=v(a.x,a.y,-0.19);let e=v(b.x,b.y,-0.13);let f=v(c.x,c.y,-0.09);
+            self.tri(a,b,c,ear,true);self.tri(d,f,e,ear,true);
+            self.quad(a,d,e,b,ear,true);self.quad(b,e,f,c,ear,true);self.quad(c,f,d,a,ear,true);
+            // Eyes on the forward skull plane with bright highlights.
+            let x=side*0.34;
+            let eye_y=if mood==Mood::Sad {0.30}else{0.32};
+            self.quad(v(x-0.115,eye_y+0.10,0.66),v(x+0.115,eye_y+0.10,0.66),
+                v(x+0.09,eye_y-0.10,0.69),v(x-0.09,eye_y-0.10,0.69),dark,false);
+            self.quad(v(x-0.046,eye_y+0.065,0.70),v(x+0.025,eye_y+0.065,0.70),
+                v(x+0.025,eye_y+0.005,0.71),v(x-0.046,eye_y+0.005,0.71),[255,250,239],false);
+        }
+        // Beveled snout: a wider rear ring transitions to a smaller front
+        // ring, creating visible depth from profile and three-quarter views.
+        let mut rear=[v(0.0,0.0,0.0);SIDES];
+        let mut front=rear;
+        for i in 0..SIDES {
+            let a=(i as f32+0.5)*core::f32::consts::TAU/SIDES as f32;
+            rear[i]=v(0.49*libm::sinf(a),-0.22+0.31*libm::cosf(a),0.36);
+            front[i]=v(0.35*libm::sinf(a),-0.23+0.23*libm::cosf(a),0.98);
+        }
+        for i in 0..SIDES {
+            let j=(i+1)%SIDES;
+            self.quad(rear[i],rear[j],front[j],front[i],cream,true);
+            self.tri(front[i],front[j],v(0.0,-0.23,0.98),cream,true);
+        }
+        // Angular, raised black nose with separate lit top and dark underside.
+        let top=v(0.0,-0.055,1.07);
+        let left=v(-0.18,-0.12,1.025);let right=v(0.18,-0.12,1.025);
+        let bottom=v(0.0,-0.245,1.055);let nose=v(0.0,-0.15,1.18);
+        self.tri(top,left,nose,[54,44,49],true);
+        self.tri(top,nose,right,[54,44,49],true);
+        self.tri(left,bottom,nose,dark,true);self.tri(nose,bottom,right,dark,true);
+        // Mouth stays on the snout and changes with satisfaction.
+        let end_y=match mood {Mood::Happy=>-0.295,Mood::Neutral=>-0.355,Mood::Sad=>-0.395};
+        let mid_y=match mood {Mood::Happy=>-0.40,Mood::Neutral=>-0.355,Mood::Sad=>-0.30};
+        for side in [-1.0f32,1.0] {
+            self.quad(v(0.0,mid_y+0.024,1.00),v(side*0.24,end_y+0.024,1.00),
+                v(side*0.24,end_y-0.024,1.00),v(0.0,mid_y-0.024,1.00),dark,false);
+        }
+        if mood==Mood::Happy {
+            self.quad(v(-0.095,-0.38,1.014),v(0.095,-0.38,1.014),
+                v(0.075,-0.53,1.025),v(-0.075,-0.53,1.025),[235,105,120],false);
+            self.tri(v(-0.075,-0.53,1.025),v(0.075,-0.53,1.025),v(0.0,-0.58,1.02),[235,105,120],false);
+        }
+    }
     fn rotate(&self,p:Vec3)->Vec3 {
         let x=p.x*self.cy+p.z*self.sy;let z=p.z*self.cy-p.x*self.sy;
         v(x,p.y*self.cp-z*self.sp,p.y*self.sp+z*self.cp)
     }
     fn project(&self,p:Vec3)->Point {
-        let scale=72.0*4.0/(4.0-p.z);
+        let scale=self.scale*4.0/(4.0-p.z);
         let x=p.x*scale;let y=-p.y*scale;
         let (x,y)=match self.rotation {90=>(-y,x),180=>(-x,-y),270=>(y,-x),_=>(x,y)};
         let center=(HEAD_SIDE as f32-1.0)*0.5;

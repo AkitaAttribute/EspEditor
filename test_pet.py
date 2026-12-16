@@ -158,7 +158,7 @@ class PetTests(SimpleTestCase):
     def test_low_poly_face_mode_and_legacy_flows(self):
         rust=compile_flow(SAMPLE)
         self.assertIn("face_3d: true",rust)
-        self.assertIn("HeadMesh::new(pose,mood,rotation)",rust)
+        self.assertIn("HeadMesh::new(pose,mood,rotation,self.game.config.dog_face)",rust)
         self.assertIn("mesh.raster_strip",rust)
         self.assertIn("self.head_drag.sample(point)",rust)
         self.assertIn("let mut report=[0u8;5]",rust)
@@ -169,3 +169,16 @@ class PetTests(SimpleTestCase):
         self.assertIn("face_3d: false",compile_flow(other))
         del data["face_mode"]
         self.assertIn("face_3d: true",compile_flow(other))
+
+    def test_low_poly_dog_mode(self):
+        other=deepcopy(SAMPLE)
+        data=next(n for n in other["nodes"] if n["type"]=="pet_config")["data"]
+        data["face_mode"]="low_poly_dog"
+        rust=compile_flow(other)
+        self.assertIn("face_3d: true, dog_face: true",rust)
+        self.assertIn("if dog {m.dog(mood);return m;}",rust)
+        self.assertIn("fn dog(&mut self,mood:Mood)",rust)
+        self.assertIn("self.head_drag.sample(point)",rust)
+        self.assertIn("face_3d: true, dog_face: false",compile_flow(SAMPLE))
+        data["face_mode"]="classic"
+        self.assertIn("face_3d: false, dog_face: false",compile_flow(other))

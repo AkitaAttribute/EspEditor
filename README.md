@@ -254,3 +254,7 @@ The virtual pet now probes the panel ID three times at 1 MHz, before display ini
 ### Display transport reference implementations
 
 The display bus now drives GPIO9 chip select in software, uses separate command/address phases, and uses the CO5300 RAMWR + RAMWRC pixel sequence and complete CO5300 initialization based on the 1.43-inch hardware-tested [capsule-radar](https://github.com/socquique/capsule-radar) implementation and the Rust [waveshare-watch-rs](https://github.com/infinition/waveshare-watch-rs) project. SH8601 retains its own initialization and pixel-write path, informed by [sh8601-rs](https://github.com/theembeddedrustacean/sh8601-rs). As in Waveshare's factory firmware, inconclusive ID reads now select CO5300 unless an explicit force option is used. Existing sh8601/co5300 values are non-forcing legacy preferences. Pixel clock is 40 MHz, as in the 1.43-inch vendor examples; the one-second color test is retained. Physical display operation still needs verification.
+
+### Virtual pet face models
+
+In the Pet configuration node, **Face mode** selects `low_poly` (original 3D head, default), `low_poly_dog` (floppy-eared puppy with a projecting muzzle and mood-dependent expression), or `classic` (original text face). Both 3D models rotate with horizontal and vertical touchscreen drags. Apply the configuration and rebuild/flash to switch models. The dog uses the same bounded strip-local depth renderer and does not require an external model file.

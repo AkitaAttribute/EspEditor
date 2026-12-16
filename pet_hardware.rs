@@ -445,7 +445,7 @@ impl Hardware {
         }
     }
     fn draw_head(&mut self,pose:HeadPose,mood:Mood,rotation:u16) {
-        let mesh=HeadMesh::new(pose,mood,rotation);
+        let mesh=HeadMesh::new(pose,mood,rotation,self.game.config.dog_face);
         let mut pixels=[0u8;HEAD_SIDE*HEAD_ROWS*2];
         let mut depth=[i16::MIN;HEAD_SIDE*HEAD_ROWS];
         for y in (0..HEAD_SIDE).step_by(HEAD_ROWS) {

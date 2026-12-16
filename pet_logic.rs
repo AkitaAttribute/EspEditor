@@ -9,6 +9,7 @@ pub struct Config {
     pub gap_px: u16,
     pub rotation: u16,
     pub face_3d: bool,
+    pub dog_face: bool,
     pub co5300: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,7 +160,7 @@ pub fn power_status(mv: u16) -> PowerStatus {
 mod tests {
     use super::*;
     fn cfg() -> Config { Config {segments:5,segment_ms:5000,blank_ms:5000,
-        blink_ms:500,rim_px:8,gap_px:4,rotation:270,face_3d:false,co5300:false} }
+        blink_ms:500,rim_px:8,gap_px:4,rotation:270,face_3d:false,dog_face:false,co5300:false} }
     #[test] fn pulse_targets_keep_original_timing() {
         let mut g=Game::new(cfg(),0);
         for slot in 0..5 {
