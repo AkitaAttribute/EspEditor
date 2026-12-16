@@ -67,3 +67,19 @@ class FlowTests(SimpleTestCase):
         from flow_metadata import embed
         build.assert_called_once_with(embed(compile_flow(SAMPLE), SAMPLE))
         self.assertIn("COM5",command.call_args.args[0])
+
+    def test_optional_main_helpers(self):
+        rust=compile_flow(SAMPLE)
+        self.assertIn("use esp_println::println;",rust)
+        self.assertIn("let delay = Delay::new();",rust)
+        minimal={"version":1,"program":{"target":"esp32s3"},"variables":[],
+                 "nodes":[{"id":"start","type":"start"},{"id":"loop","type":"loop_forever"}],
+                 "edges":[{"from":"start","to":"loop"},{"from":"loop","to":"loop"}]}
+        rust=compile_flow(minimal)
+        self.assertNotIn("use esp_println::println;",rust)
+        self.assertNotIn("use esp_hal::delay::Delay;",rust)
+        self.assertNotIn("let delay = Delay::new();",rust)
+        minimal["nodes"][1].update(type="action",data={"code":'println!("ok"); delay.delay_millis(1);'})
+        rust=compile_flow(minimal)
+        self.assertIn("use esp_println::println;",rust)
+        self.assertIn("let delay = Delay::new();",rust)

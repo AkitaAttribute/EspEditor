@@ -129,10 +129,27 @@ def compile_flow(flow):
         error("Unreachable nodes: " + ", ".join(sorted(execution_ids-visited)))
     compiler = Compiler()
     pet = profile(program, nodes)
-    lines = [HEADER.rstrip()]
+    # Emit only the helpers required by the generated main function.
+    # Raw Rust action nodes may refer to the original helpers directly,
+    # so preserve their scope and allow only those optional declarations.
+    kinds = {n["type"] for n in nodes}
+    header = HEADER
+    if "print" not in kinds:
+        if "action" in kinds:
+            header = header.replace("use esp_println::println;", "#[allow(unused_imports)]\nuse esp_println::println;")
+        else:
+            header = header.replace("use esp_println::println;\n", "")
+    needs_delay = "stop" in kinds or ("delay_ms" in kinds and not pet)
+    if not needs_delay:
+        if "action" in kinds:
+            header = header.replace("    let delay = Delay::new();", "    #[allow(unused_variables)]\n    let delay = Delay::new();")
+        else:
+            header = header.replace("use esp_hal::delay::Delay;\n", "")
+            header = header.replace("    let delay = Delay::new();\n", "")
+    lines = [header.rstrip()]
     if pet:
         modules, init = rust_parts(pet)
-        lines = [HEADER.replace('#[esp_hal::main]', modules + '\n#[esp_hal::main]', 1).rstrip(), init]
+        lines = [header.replace('#[esp_hal::main]', modules + '\n#[esp_hal::main]', 1).rstrip(), init]
     for variable in variables:
         name = identifier(variable.get("name"))
         typ = variable.get("type")

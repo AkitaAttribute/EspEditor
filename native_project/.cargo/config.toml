@@ -2,7 +2,9 @@
 target = "xtensa-esp32s3-none-elf"
 
 [target.xtensa-esp32s3-none-elf]
-rustflags = ["-C", "link-arg=-nostartfiles", "-C", "link-arg=-Tlinkall.x"]
+# Espressif's bare-metal GNU linker layouts can emit an RWX LOAD diagnostic.
+# Match ESP-IDF's targeted suppression; do not alter the memory map or other warnings.
+rustflags = ["-C", "link-arg=-nostartfiles", "-C", "link-arg=-Tlinkall.x", "-C", "link-arg=-Wl,--no-warn-rwx-segments"]
 
 [unstable]
 build-std = ["core"]

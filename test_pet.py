@@ -117,3 +117,14 @@ class PetTests(SimpleTestCase):
             self.assertIn(text,rust)
         render=rust.split("pub fn render(&mut self) {",1)[1]
         self.assertIn("for y in (0..W).step_by(ROWS) {\n            self.input();",render)
+
+    def test_pet_main_does_not_emit_unused_helpers(self):
+        rust=compile_flow(SAMPLE)
+        header=rust.split("mod pet_logic",1)[0]
+        main=rust.split("#[esp_hal::main]",1)[1]
+        self.assertNotIn("use esp_println::println;",header)
+        self.assertNotIn("use esp_hal::delay::Delay;",header)
+        self.assertNotIn("let delay = Delay::new();",main)
+        self.assertIn("pet.wait_ms",main)
+        # The hardware module still owns its own required imports.
+        self.assertIn("use esp_println::println;",rust)
