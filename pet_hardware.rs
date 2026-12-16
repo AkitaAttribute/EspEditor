@@ -14,10 +14,16 @@ use esp_hal::{
 use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status,sweep_chunks,HeadDrag,HeadPose,FaceStretch,StretchPose,touch_point,FaceMode,FaceSelector,SelectAction,SELECT_BANDS,SELECT_INNER,SELECT_OUTER,BUTTON_RECT,TOUCH_RECT,BATTERY_RECT,BUTTON_X,TOUCH_X,INDICATOR_Y,classic_glyph_cell,physical_rect};
 use super::pet_head::{HeadMesh,HEAD_SIDE,HEAD_STRETCH_SIDE,HEAD_ROWS};
 use esp_println::println;
+use static_cell::ConstStaticCell;
 
 const W: usize = 466;
 const ROWS: usize = 8;
 const BYTES: usize = W * ROWS * 2;
+// Single-owner static workspaces, allocated once and reused after startup.
+static RENDER_PIXELS:ConstStaticCell<[u8;BYTES]>=ConstStaticCell::new([0;BYTES]);
+static HEAD_MESH:ConstStaticCell<HeadMesh>=ConstStaticCell::new(HeadMesh::empty());
+static HEAD_PIXELS:ConstStaticCell<[u8;HEAD_STRETCH_SIDE*HEAD_ROWS*2]>=ConstStaticCell::new([0;HEAD_STRETCH_SIDE*HEAD_ROWS*2]);
+static HEAD_DEPTH:ConstStaticCell<[i16;HEAD_STRETCH_SIDE*HEAD_ROWS]>=ConstStaticCell::new([0;HEAD_STRETCH_SIDE*HEAD_ROWS]);
 const WHITE: u16 = 0xffff;
 const RIM: u16 = 0x07e0;
 const TAU: f32 = core::f32::consts::TAU;
@@ -49,6 +55,10 @@ impl Overlay {
 }
 pub struct Hardware {
     spi: DisplayBus,
+    render_pixels:&'static mut [u8;BYTES],
+    head_mesh:&'static mut HeadMesh,
+    head_pixels:&'static mut [u8;HEAD_STRETCH_SIDE*HEAD_ROWS*2],
+    head_depth:&'static mut [i16;HEAD_STRETCH_SIDE*HEAD_ROWS],
     touch: I2c<'static,Blocking>,
     button: Input<'static>,
     button_drawn: bool,
@@ -266,7 +276,7 @@ impl Hardware {
         // Use a conservative pixel clock, with the original QSPI wire format.
         spi.configure(40);
         println!("[pet] Startup display test: red, green, blue, white, black; 1000 ms total");
-        let mut solid=[0u8;BYTES];
+        let solid=RENDER_PIXELS.take();
         let cycle_start=now();
         for (index,(name,color)) in [("RED",0xf800u16),("GREEN",0x07e0),("BLUE",0x001f),("WHITE",0xffff),("BLACK",0x0000)].into_iter().enumerate() {
             let bytes=color.to_be_bytes();
@@ -305,16 +315,17 @@ impl Hardware {
             Err(e)=>{println!("[pet] Battery ADC calibration unavailable: {:?}",e);None}
         };
         let mut game=Game::new(c,now());let frame=game.update(now());
-        let mut hw=Self{spi,touch,button,button_drawn:false,head_drag:HeadDrag::default(),last_pose:None,stretch:FaceStretch::default(),last_stretch:None,selector:FaceSelector::default(),selector_drawn:0,unlock_drawn:false,touch_inhibit:false,last_mode:None,_power:power,_reset:reset,game,frame,last:None,
+        let mut hw=Self{spi,render_pixels:solid,head_mesh:HEAD_MESH.take(),head_pixels:HEAD_PIXELS.take(),head_depth:HEAD_DEPTH.take(),touch,button,button_drawn:false,head_drag:HeadDrag::default(),last_pose:None,stretch:FaceStretch::default(),last_stretch:None,selector:FaceSelector::default(),selector_drawn:0,unlock_drawn:false,touch_inhibit:false,last_mode:None,_power:power,_reset:reset,game,frame,last:None,
             last_overlay:None,touch_indicator:PressIndicator::default(),
             battery_adc,supply_mv:None,last_battery_ms:None,
             button_edge:Debounce::default(),touch_edge:Debounce::default(),last_input_ms:None,inputs_ready:false,last_heartbeat:0,co5300};
         hw.sample_battery(now());
-        println!("[pet] Drawing initial frame");
+        println!("[pet] Drawing initial frame; face={:?}",c.face_mode());
         hw.render();
         println!("[pet] Initial frame transmitted; game loop running");
         hw.game=Game::new(c,now());hw.frame=hw.game.update(now());
         hw.inputs_ready=true;
+        println!("[pet] Input polling enabled; runtime ready");
         hw
     }
     pub fn tick(&mut self) {
@@ -515,43 +526,51 @@ impl Hardware {
     fn clear_face(&mut self) {
         let side=HEAD_STRETCH_SIDE;
         let left=(W-side)/2;
-        let pixels=[0u8;HEAD_STRETCH_SIDE*HEAD_ROWS*2];
+        self.head_pixels.fill(0);
         for y in (0..side).step_by(HEAD_ROWS) {
             self.input();
             let rows=HEAD_ROWS.min(side-y);
-            region(&mut self.spi,left,left+y,side,rows,self.co5300,&pixels[..side*rows*2]);
+            region(&mut self.spi,left,left+y,side,rows,self.co5300,&self.head_pixels[..side*rows*2]);
         }
     }
+    #[inline(never)]
     fn draw_head(&mut self,pose:HeadPose,mood:Mood,rotation:u16,stretch:Option<StretchPose>,dog:bool) {
-        let mesh=HeadMesh::new(pose,mood,rotation,dog,stretch);
+        if !self.inputs_ready {println!("[pet] Building initial head mesh");}
+        self.head_mesh.rebuild(pose,mood,rotation,dog,stretch);
+        if !self.inputs_ready {println!("[pet] Initial head mesh ready; rasterizing");}
         let side=if stretch.is_some(){HEAD_STRETCH_SIDE}else{HEAD_SIDE};
         let left=(W-side)/2;
-        let mut pixels=[0u8;HEAD_STRETCH_SIDE*HEAD_ROWS*2];
-        let mut depth=[i16::MIN;HEAD_STRETCH_SIDE*HEAD_ROWS];
         for y in (0..side).step_by(HEAD_ROWS) {
             self.input();
             let rows=HEAD_ROWS.min(side-y);
-            mesh.raster_strip(y,rows,&mut pixels,&mut depth);
+            self.head_mesh.raster_strip(y,rows,self.head_pixels,self.head_depth);
             region(&mut self.spi,left,left+y,side,rows,self.co5300,
-                &pixels[..side*rows*2]);
+                &self.head_pixels[..side*rows*2]);
         }
+        if !self.inputs_ready {println!("[pet] Initial head raster complete");}
     }
     // Model frames only touch the central rectangle. Status overlays get
     // their own small rectangles, so a battery/touch change cannot erase it.
     fn draw_status_rect(&mut self,x:usize,y:usize,w:usize,h:usize,frame:Frame,overlay:Overlay) {
         let cfg=self.game.config;
         let (x0,y0,width,rows)=physical_rect(x,y,w,h,cfg.rotation);
-        let mut pixels=[0u8;52*42*2];
-        for row in 0..rows {
-            for col in 0..width {
-                let (lx,ly)=logical_pixel(x0+col,y0+row,cfg.rotation);
-                let bytes=pixel(lx,ly,frame,cfg,overlay).to_be_bytes();
-                let i=(row*width+col)*2;
-                pixels[i]=bytes[0];pixels[i+1]=bytes[1];
+        // Small stack buffer; this routine can run inside input polling
+        // while the main renderer owns its separate static strip.
+        let mut pixels=[0u8;52*ROWS*2];
+        for start in (0..rows).step_by(ROWS) {
+            let n=ROWS.min(rows-start);
+            for row in 0..n {
+                for col in 0..width {
+                    let (lx,ly)=logical_pixel(x0+col,y0+start+row,cfg.rotation);
+                    let bytes=pixel(lx,ly,frame,cfg,overlay).to_be_bytes();
+                    let i=(row*width+col)*2;
+                    pixels[i]=bytes[0];pixels[i+1]=bytes[1];
+                }
             }
+            region(&mut self.spi,x0,y0+start,width,n,self.co5300,&pixels[..width*n*2]);
         }
-        region(&mut self.spi,x0,y0,width,rows,self.co5300,&pixels[..width*rows*2]);
     }
+    #[inline(never)]
     pub fn render(&mut self) {
         self.input();
         // Snapshot the visible frame; input may change live state during DMA.
@@ -575,7 +594,6 @@ impl Hardware {
         if let Some(old)=self.last {self.sweep_ring(old,frame,cfg);}
         if mode_dirty && !full {self.clear_face();}
         let mood_dirty=self.last.is_some_and(|old|old.mood!=frame.mood);
-        let mut pixels=[0u8;BYTES];
         // Ring changes have already been sent in angular order. Only refresh
         // the face/overlay rows when necessary, or the initial full frame.
         for y in (0..W).step_by(ROWS) {
@@ -593,11 +611,12 @@ impl Hardware {
                     let (lx,ly)=logical_pixel(x,y+row,cfg.rotation);
                     let color=pixel(lx,ly,frame,cfg,live_overlay).to_be_bytes();
                     let offset=(row*W+x)*2;
-                    pixels[offset]=color[0];pixels[offset+1]=color[1];
+                    self.render_pixels[offset]=color[0];self.render_pixels[offset+1]=color[1];
                 }
             }
-            strip(&mut self.spi,y,rows,self.co5300,&pixels[..rows*W*2]);
+            strip(&mut self.spi,y,rows,self.co5300,&self.render_pixels[..rows*W*2]);
         }
+        if !self.inputs_ready {println!("[pet] Initial background transmitted");}
         if cfg.face_3d {
             if !full {
                 if self.last_overlay.is_some_and(|old|old.touch!=overlay.touch) {

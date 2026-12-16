@@ -119,7 +119,7 @@ def run_source(port, content):
         return mp(port, "run", str(local), timeout=30)
 
 
-def serial_sample(port, baud):
+def serial_sample(port, baud, duration=2):
     if baud not in (9600, 57600, 115200, 230400, 460800, 921600):
         raise ValueError("Unsupported baud rate.")
     with serial.Serial() as connection:
@@ -130,7 +130,7 @@ def serial_sample(port, baud):
         connection.rts = False
         connection.open()
         chunks = bytearray()
-        end = time.monotonic() + 2
+        end = time.monotonic() + duration
         while time.monotonic() < end and len(chunks) < 16384:
             chunks.extend(connection.read(min(1024, 16384 - len(chunks))))
     return chunks.decode("utf-8", errors="replace")

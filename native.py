@@ -156,13 +156,15 @@ def post_flash_serial(port):
     import time
     import serial
     from espeditor import serial_sample
-    progress.report("Reading post-flash runtime serial output (115200 baud).", "Checking runtime")
+    progress.report("Reading post-flash runtime serial output (115200 baud, 6 seconds).", "Checking runtime")
     # USB CDC/JTAG can briefly disappear during reset.
     for attempt in range(3):
         try:
-            output = serial_sample(port, 115200)
+            output = serial_sample(port, 115200, duration=6)
             if output.strip():
                 progress.report(output)
+                if "[pet]" in output and "[pet] Alive:" not in output:
+                    progress.report("Pet startup heartbeat not observed; flash succeeded, but runtime operation is unverified.")
                 return "\nRuntime serial output:\n" + output
         except (OSError, serial.SerialException) as exc:
             progress.report("Serial not yet available: " + str(exc))

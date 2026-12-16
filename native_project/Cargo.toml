@@ -10,6 +10,7 @@ esp-backtrace = { version = "=0.18.1", features = ["esp32s3", "panic-handler", "
 esp-bootloader-esp-idf = { version = "=0.7.0", features = ["esp32s3"] }
 
 libm = "0.2"
+static_cell = "=2.1.1"
 
 [profile.release]
 opt-level = 3

@@ -158,8 +158,8 @@ class PetTests(SimpleTestCase):
     def test_low_poly_face_mode_and_legacy_flows(self):
         rust=compile_flow(SAMPLE)
         self.assertIn("face_3d: true",rust)
-        self.assertIn("HeadMesh::new(pose,mood,rotation,dog,stretch)",rust)
-        self.assertIn("mesh.raster_strip",rust)
+        self.assertIn("self.head_mesh.rebuild(pose,mood,rotation,dog,stretch)",rust)
+        self.assertIn("self.head_mesh.raster_strip",rust)
         self.assertIn("self.head_drag.sample(point)",rust)
         self.assertIn("let mut report=[0u8;5]",rust)
         self.assertIn("if cfg.face_3d && !full {continue;}",rust)
@@ -176,7 +176,7 @@ class PetTests(SimpleTestCase):
         data["face_mode"]="low_poly_dog"
         rust=compile_flow(other)
         self.assertIn("face_3d: true, dog_face: true",rust)
-        self.assertIn("if dog {m.dog(mood);return m;}",rust)
+        self.assertIn("if dog {m.dog(mood);return;}",rust)
         self.assertIn("fn dog(&mut self,mood:Mood)",rust)
         self.assertIn("self.head_drag.sample(point)",rust)
         self.assertIn("face_3d: true, dog_face: false",compile_flow(SAMPLE))
@@ -199,7 +199,7 @@ class PetTests(SimpleTestCase):
 
     def test_stretch_face_is_dinosaur_mesh(self):
         rust=compile_flow(SAMPLE)
-        self.assertIn("if stretch.is_some() {m.dinosaur(mood);return m;}",rust)
+        self.assertIn("if stretch.is_some() {m.dinosaur(mood);return;}",rust)
         self.assertIn("fn dinosaur(&mut self,mood:Mood)",rust)
         self.assertIn("const MAX_TRIANGLES:usize=384",rust)
         self.assertIn("struct Point {x:i16,y:i16,z:i16}",rust)
@@ -226,3 +226,16 @@ class PetTests(SimpleTestCase):
                      "classic_glyph_cell(x,y)",
                      "let face_half=if cfg.rotation==90 || cfg.rotation==270 {42}else{66}"):
             self.assertIn(text,rust)
+
+    def test_renderer_reuses_static_memory(self):
+        rust=compile_flow(SAMPLE)
+        for text in ("static RENDER_PIXELS:ConstStaticCell", "static HEAD_MESH:ConstStaticCell",
+                     "static HEAD_PIXELS:ConstStaticCell", "static HEAD_DEPTH:ConstStaticCell",
+                     "let solid=RENDER_PIXELS.take()", "head_mesh:HEAD_MESH.take()",
+                     "self.head_mesh.rebuild(pose,mood,rotation,dog,stretch)",
+                     "self.head_mesh.raster_strip(y,rows,self.head_pixels,self.head_depth)",
+                     "[pet] Initial background transmitted", "[pet] Initial head mesh ready",
+                     "[pet] Input polling enabled; runtime ready"):
+            self.assertIn(text,rust)
+        self.assertNotIn("let mut pixels=[0u8;BYTES]",rust)
+        self.assertNotIn("let mesh=HeadMesh::new",rust)

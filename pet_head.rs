@@ -17,14 +17,34 @@ struct Point {x:i16,y:i16,z:i16}
 struct Triangle {p:[Point;3],color:u16}
 pub struct HeadMesh {triangles:[Triangle;MAX_TRIANGLES],count:usize,sy:f32,cy:f32,sp:f32,cp:f32,rotation:u16,scale:f32,side:usize,stretch:Option<StretchPose>}
 impl HeadMesh {
+    pub const fn empty()->Self {
+        const P:Point=Point{x:0,y:0,z:0};
+        const T:Triangle=Triangle{p:[P;3],color:0};
+        Self{triangles:[T;MAX_TRIANGLES],count:0,sy:0.0,cy:1.0,sp:0.0,cp:1.0,
+            rotation:0,scale:72.0,side:HEAD_SIDE,stretch:None}
+    }
+    #[cfg(test)]
     pub fn new(pose:HeadPose,mood:Mood,rotation:u16,dog:bool,stretch:Option<StretchPose>)->Self {
+        let mut mesh=Self::empty();
+        mesh.rebuild(pose,mood,rotation,dog,stretch);
+        mesh
+    }
+    // Rebuild in place. Firmware owns one static mesh, avoiding large return
+    // values and stack copies even when changing to the dinosaur.
+    #[inline(never)]
+    pub fn rebuild(&mut self,pose:HeadPose,mood:Mood,rotation:u16,dog:bool,stretch:Option<StretchPose>) {
         let yaw=pose.yaw as f32*core::f32::consts::PI/1800.0;
         let pitch=pose.pitch as f32*core::f32::consts::PI/1800.0;
-        let mut m=Self{triangles:[Triangle::default();MAX_TRIANGLES],count:0,
-            sy:libm::sinf(yaw),cy:libm::cosf(yaw),sp:libm::sinf(pitch),cp:libm::cosf(pitch),rotation,scale:if stretch.is_some(){66.0}else if dog {62.0}else{72.0},
-            side:if stretch.is_some(){HEAD_STRETCH_SIDE}else{HEAD_SIDE},stretch};
-        if stretch.is_some() {m.dinosaur(mood);return m;}
-        if dog {m.dog(mood);return m;}
+        self.count=0;
+        self.sy=libm::sinf(yaw);self.cy=libm::cosf(yaw);
+        self.sp=libm::sinf(pitch);self.cp=libm::cosf(pitch);
+        self.rotation=rotation;
+        self.scale=if stretch.is_some(){66.0}else if dog {62.0}else{72.0};
+        self.side=if stretch.is_some(){HEAD_STRETCH_SIDE}else{HEAD_SIDE};
+        self.stretch=stretch;
+        let m=self;
+        if stretch.is_some() {m.dinosaur(mood);return;}
+        if dog {m.dog(mood);return;}
         let mut rings=[[v(0.0,0.0,0.0);SIDES];4];
         for (r,(y,rx,rz)) in RINGS.into_iter().enumerate() {
             for i in 0..SIDES {
@@ -65,7 +85,6 @@ impl HeadMesh {
             m.quad(v(x,y+0.033,z),v(nx,ny+0.033,nz),
                 v(nx,ny-0.033,nz),v(x,y-0.033,z),[18,29,44],false);
         }
-        m
     }
     // Front-facing domed surface with shared concentric vertices. More
     // subdivisions than the original head give the elastic mesh finer detail.
