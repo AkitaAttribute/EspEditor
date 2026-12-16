@@ -196,3 +196,11 @@ class PetTests(SimpleTestCase):
         self.assertIn("self.rotate(self.deform(a))",rust)
         self.assertIn("HEAD_STRETCH_SIDE:usize=246",rust)
         self.assertIn("stretch_face: false",compile_flow(SAMPLE))
+
+    def test_stretch_face_is_dinosaur_mesh(self):
+        rust=compile_flow(SAMPLE)
+        self.assertIn("if stretch.is_some() {m.dinosaur(mood);return m;}",rust)
+        self.assertIn("fn dinosaur(&mut self,mood:Mood)",rust)
+        self.assertIn("const MAX_TRIANGLES:usize=384",rust)
+        self.assertIn("struct Point {x:i16,y:i16,z:i16}",rust)
+        self.assertNotIn("fn cartoon_details",rust)

@@ -4,14 +4,15 @@ use super::pet_logic::{HeadPose,Mood,StretchPose,stretch_weight};
 pub const HEAD_SIDE:usize=190;
 pub const HEAD_STRETCH_SIDE:usize=246;
 pub const HEAD_ROWS:usize=8;
-const MAX_TRIANGLES:usize=128;
+// Packed projected vertices keep the expanded mesh close to the original RAM budget.
+const MAX_TRIANGLES:usize=384;
 const SIDES:usize=8;
 const RINGS:[(f32,f32,f32);4]=[(0.84,0.48,0.47),(0.35,0.83,0.72),(-0.36,0.78,0.68),(-0.78,0.48,0.43)];
 #[derive(Clone,Copy)]
 struct Vec3 {x:f32,y:f32,z:f32}
 fn v(x:f32,y:f32,z:f32)->Vec3 {Vec3{x,y,z}}
 #[derive(Clone,Copy,Default)]
-struct Point {x:i32,y:i32,z:i32}
+struct Point {x:i16,y:i16,z:i16}
 #[derive(Clone,Copy,Default)]
 struct Triangle {p:[Point;3],color:u16}
 pub struct HeadMesh {triangles:[Triangle;MAX_TRIANGLES],count:usize,sy:f32,cy:f32,sp:f32,cp:f32,rotation:u16,scale:f32,side:usize,stretch:Option<StretchPose>}
@@ -20,8 +21,9 @@ impl HeadMesh {
         let yaw=pose.yaw as f32*core::f32::consts::PI/1800.0;
         let pitch=pose.pitch as f32*core::f32::consts::PI/1800.0;
         let mut m=Self{triangles:[Triangle::default();MAX_TRIANGLES],count:0,
-            sy:libm::sinf(yaw),cy:libm::cosf(yaw),sp:libm::sinf(pitch),cp:libm::cosf(pitch),rotation,scale:if stretch.is_some(){62.0}else if dog {62.0}else{72.0},
+            sy:libm::sinf(yaw),cy:libm::cosf(yaw),sp:libm::sinf(pitch),cp:libm::cosf(pitch),rotation,scale:if stretch.is_some(){66.0}else if dog {62.0}else{72.0},
             side:if stretch.is_some(){HEAD_STRETCH_SIDE}else{HEAD_SIDE},stretch};
+        if stretch.is_some() {m.dinosaur(mood);return m;}
         if dog {m.dog(mood);return m;}
         let mut rings=[[v(0.0,0.0,0.0);SIDES];4];
         for (r,(y,rx,rz)) in RINGS.into_iter().enumerate() {
@@ -30,7 +32,7 @@ impl HeadMesh {
                 rings[r][i]=v(rx*libm::sinf(a),y,rz*libm::cosf(a));
             }
         }
-        let skin=if stretch.is_some(){[243,179,129]}else{match mood {Mood::Happy=>[74,201,205],Mood::Neutral=>[104,164,214],Mood::Sad=>[158,142,208]}};
+        let skin=match mood {Mood::Happy=>[74,201,205],Mood::Neutral=>[104,164,214],Mood::Sad=>[158,142,208]};
         for i in 0..SIDES {
             let j=(i+1)%SIDES;
             m.tri(v(0.0,1.0,0.0),rings[0][i],rings[0][j],skin,true);
@@ -49,7 +51,7 @@ impl HeadMesh {
             m.quad(v(x-0.045,0.215,0.72),v(x+0.025,0.215,0.72),
                 v(x+0.025,0.145,0.73),v(x-0.045,0.145,0.73),[245,250,255],false);
         }
-        let nose=v(0.0,-0.07,if stretch.is_some(){1.13}else{0.96});
+        let nose=v(0.0,-0.07,0.96);
         let nl=v(-0.13,-0.16,0.66);let nr=v(0.13,-0.16,0.66);let nt=v(0.0,0.16,0.69);
         m.tri(nt,nl,nose,skin,true);m.tri(nt,nose,nr,skin,true);m.tri(nl,nr,nose,skin,true);
         let ends=match mood {Mood::Happy=>-0.25,Mood::Neutral=>-0.37,Mood::Sad=>-0.46};
@@ -63,29 +65,92 @@ impl HeadMesh {
             m.quad(v(x,y+0.033,z),v(nx,ny+0.033,nz),
                 v(nx,ny-0.033,nz),v(x,y-0.033,z),[18,29,44],false);
         }
-        if stretch.is_some() {m.cartoon_details(skin);}
         m
     }
-    fn cartoon_details(&mut self,skin:[u8;3]) {
-        // Original cartoon mascot: rounded cap, raised brim, ears and
-        // sculpted moustache. Geometry shares the same deformation field.
-        let cap=[210,48,52];let brim=[166,32,41];let hair=[80,42,31];
-        let mut rim=[v(0.0,0.0,0.0);8];
-        for i in 0..8 {
-            let a=(i as f32+0.5)*core::f32::consts::TAU/8.0;
-            rim[i]=v(0.79*libm::sinf(a),0.67,0.62*libm::cosf(a));
+    // Front-facing domed surface with shared concentric vertices. More
+    // subdivisions than the original head give the elastic mesh finer detail.
+    fn dome(&mut self,center:Vec3,rx:f32,ry:f32,rise:f32,sides:usize,layers:usize,
+            color:[u8;3],shade:bool) {
+        let point=|ring:usize,i:usize| {
+            let t=ring as f32/layers as f32;
+            let a=core::f32::consts::TAU*i as f32/sides as f32;
+            v(center.x+rx*t*libm::cosf(a),center.y+ry*t*libm::sinf(a),
+                center.z+rise*libm::sqrtf((1.0-t*t).max(0.0)))
+        };
+        for i in 0..sides {
+            let j=(i+1)%sides;
+            self.tri(point(0,0),point(1,i),point(1,j),color,shade);
+            for r in 1..layers {
+                self.quad(point(r,i),point(r+1,i),point(r+1,j),point(r,j),color,shade);
+            }
         }
-        for i in 0..8 {self.tri(v(0.0,1.12,0.0),rim[i],rim[(i+1)%8],cap,true);}
-        self.quad(v(-0.64,0.65,0.42),v(0.64,0.65,0.42),
-            v(0.55,0.49,0.86),v(-0.55,0.49,0.86),brim,true);
+    }
+    fn dinosaur(&mut self,mood:Mood) {
+        // Friendly, stylized baby theropod. Separate 3D surfaces share
+        // the same deformation field so facial details follow a grab.
+        let skin=match mood {Mood::Happy=>[101,191,102],Mood::Neutral=>[91,177,119],Mood::Sad=>[82,151,132]};
+        let snout=[151,211,107];
+        let cream=[229,221,147];
+        let crest=[232,164,72];
+        let dark=[24,54,42];
+        // Small dorsal crest behind the rounded head.
+        for (x,y,tip) in [(-0.43,0.73,1.01),(0.0,0.83,1.18),(0.43,0.73,1.01)] {
+            let a=v(x-0.20,y,0.12);let b=v(x+0.20,y,0.12);
+            let c=v(x,tip,0.15);let d=v(x,y+0.10,0.36);
+            self.tri(a,c,d,crest,true);self.tri(c,b,d,crest,true);
+            self.tri(a,b,d,[187,108,42],true);
+        }
+        self.dome(v(0.0,0.06,0.08),0.93,0.98,0.64,16,3,skin,true);
+        // Pale lower jaw, broad forward muzzle and raised eye sockets.
+        self.dome(v(0.0,-0.57,0.39),0.65,0.35,0.43,12,2,cream,true);
+        self.dome(v(0.0,-0.17,0.50),0.78,0.47,0.66,16,3,snout,true);
         for s in [-1.0f32,1.0] {
-            let a=v(s*0.68,0.21,0.13);let b=v(s*0.99,0.20,0.12);
-            let c=v(s*0.88,-0.27,0.18);let d=v(s*0.67,-0.23,0.20);
-            let e=v(s*0.83,-0.03,0.35);
-            self.tri(a,b,e,skin,true);self.tri(b,c,e,skin,true);
-            self.tri(c,d,e,skin,true);self.tri(d,a,e,skin,true);
-            self.quad(v(s*0.04,-0.13,0.78),v(s*0.29,-0.15,0.77),
-                v(s*0.40,-0.28,0.74),v(s*0.06,-0.26,0.79),hair,true);
+            let x=s*0.43;
+            self.dome(v(x,0.40,0.46),0.29,0.32,0.30,10,2,skin,true);
+            let eye_height=match mood {Mood::Happy=>0.235,Mood::Neutral=>0.205,Mood::Sad=>0.17};
+            self.dome(v(x,0.39,0.69),0.197,eye_height,0.13,10,1,[246,245,211],false);
+            self.dome(v(x-s*0.028,0.38,0.82),0.115,0.145,0.035,10,1,[219,153,54],false);
+            self.dome(v(x-s*0.028,0.38,0.857),0.060,0.112,0.020,8,1,[18,36,29],false);
+            self.dome(v(x-s*0.028-0.027,0.43,0.88),0.029,0.036,0.004,5,1,[255,255,246],false);
+            // Raised brow shifts with mood; eye highlights and irises sit
+            // on the same surface and stretch rather than sliding away.
+            let inner=match mood {Mood::Happy=>0.62,Mood::Neutral=>0.59,Mood::Sad=>0.65};
+            let outer=if mood==Mood::Sad {0.52}else{0.60};
+            self.quad(v(s*0.20,inner,0.72),v(s*0.60,outer,0.70),
+                v(s*0.65,outer+0.06,0.68),v(s*0.23,inner+0.06,0.69),[61,127,70],true);
+            // Recess-like nostrils on the projecting snout.
+            self.dome(v(s*0.27,-0.02,1.092),0.083,0.045,0.012,8,1,[45,79,42],false);
+            self.dome(v(s*0.29,-0.065,1.086),0.077,0.017,0.004,5,1,[185,230,131],false);
+            // Small colored scale facets, placed toward the outer cheeks.
+            for (x,y,z,r) in [(0.72,0.08,0.59,0.047),(0.79,-0.08,0.48,0.044),(0.67,0.19,0.62,0.035)] {
+                self.dome(v(s*x,y,z),r,r*0.70,0.025,5,1,[54,139,87],false);
+            }
+        }
+        // Curved mouth on the muzzle, deep shadow, pale teeth and a lower
+        // tongue accent. Its shape changes with satisfaction.
+        let end_y=match mood {Mood::Happy=>-0.31,Mood::Neutral=>-0.40,Mood::Sad=>-0.49};
+        let mid_y=match mood {Mood::Happy=>-0.50,Mood::Neutral=>-0.43,Mood::Sad=>-0.38};
+        let half=match mood {Mood::Happy=>0.065,Mood::Neutral=>0.027,Mood::Sad=>0.030};
+        let xs=[-0.54,-0.36,-0.18,0.0,0.18,0.36,0.54];
+        let mut upper=[v(0.0,0.0,0.0);7];
+        let mut lower=upper;
+        for i in 0..7 {
+            let x=xs[i];let t:f32=x/0.54;
+            let y=mid_y+(end_y-mid_y)*t*t;
+            // Just ahead of both the muzzle and jaw depth surfaces.
+            let z=1.075-0.16*t*t;
+            let h=half*(1.0-0.65*t*t);
+            upper[i]=v(x,y+h,z);lower[i]=v(x,y-h,z);
+        }
+        for i in 0..6 {self.quad(upper[i],upper[i+1],lower[i+1],lower[i],dark,false);}
+        if mood==Mood::Happy {
+            for i in [1usize,2,4,5] {
+                let a=upper[i];let b=upper[i+1];
+                let x=(a.x+b.x)*0.5;let y=(a.y+b.y)*0.5;let z=(a.z+b.z)*0.5+0.025;
+                self.tri(v(x-0.047,y-0.006,z),v(x+0.047,y-0.006,z),
+                    v(x,y-0.055,z),[253,245,211],false);
+            }
+            self.dome(v(0.0,mid_y-0.037,1.10),0.12,0.021,0.004,8,1,[218,124,111],false);
         }
     }
     fn dog(&mut self,mood:Mood) {
@@ -173,14 +238,21 @@ impl HeadMesh {
         let dx=grab.dx as f32*weight;let dy=grab.dy as f32*weight;
         // Deform model vertices before computing normals and perspective.
         // Keep a slight depth bulge for a tangible elastic effect.
-        v(p.x+dx/scale,p.y-dy/scale,p.z+(dx*dx+dy*dy)*0.000045)
+        {
+            let z=p.z+(dx*dx+dy*dy)*0.000030;
+            let new_scale=self.scale*4.0/(4.0-z);
+            // Keep the pulled surface inside its reserved display rectangle.
+            let x=(p.x*scale+dx).clamp(-119.0,119.0);
+            let y=(p.y*scale-dy).clamp(-119.0,119.0);
+            v(x/new_scale,y/new_scale,z)
+        }
     }
     fn project(&self,p:Vec3)->Point {
         let scale=self.scale*4.0/(4.0-p.z);
         let x=p.x*scale;let y=-p.y*scale;
         let (x,y)=match self.rotation {90=>(-y,x),180=>(-x,-y),270=>(y,-x),_=>(x,y)};
         let center=(self.side as f32-1.0)*0.5;
-        Point{x:(center+x+0.5) as i32,y:(center+y+0.5) as i32,z:(p.z*4096.0) as i32}
+        Point{x:(center+x+0.5) as i16,y:(center+y+0.5) as i16,z:(p.z*4096.0) as i16}
     }
     fn tri(&mut self,a:Vec3,b:Vec3,c:Vec3,base:[u8;3],shade:bool) {
         let (a,b,c)=(self.rotate(self.deform(a)),self.rotate(self.deform(b)),self.rotate(self.deform(c)));
@@ -194,6 +266,7 @@ impl HeadMesh {
         let r=(base[0] as f32*light) as u16;
         let g=(base[1] as f32*light) as u16;
         let bcol=(base[2] as f32*light) as u16;
+        assert!(self.count<MAX_TRIANGLES,"head mesh capacity exceeded");
         self.triangles[self.count]=Triangle{p:[self.project(a),self.project(b),self.project(c)],color:((r>>3)<<11)|((g>>2)<<5)|(bcol>>3)};
         self.count+=1;
     }
@@ -204,7 +277,7 @@ impl HeadMesh {
         let size=rows*self.side;
         pixels[..size*2].fill(0);depth[..size].fill(i16::MIN);
         for t in &self.triangles[..self.count] {
-            let [a,b,c]=t.p;
+            let [a,b,c]=t.p.map(|p|RasterPoint{x:i32::from(p.x),y:i32::from(p.y),z:i32::from(p.z)});
             let area=edge(a,b,c.x,c.y);
             if area==0 {continue;}
             let sign=if area<0 {-1}else{1};
@@ -234,4 +307,49 @@ impl HeadMesh {
         }
     }
 }
-fn edge(a:Point,b:Point,x:i32,y:i32)->i32 {(x-a.x)*(b.y-a.y)-(y-a.y)*(b.x-a.x)}
+#[derive(Clone,Copy)]
+struct RasterPoint {x:i32,y:i32,z:i32}
+fn edge(a:RasterPoint,b:RasterPoint,x:i32,y:i32)->i32 {(x-a.x)*(b.y-a.y)-(y-a.y)*(b.x-a.x)}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn image(mesh:&HeadMesh)->Vec<u8> {
+        let mut result=vec![0u8;mesh.side*mesh.side*2];
+        let mut depth=vec![i16::MIN;mesh.side*HEAD_ROWS];
+        for y in (0..mesh.side).step_by(HEAD_ROWS) {
+            let rows=HEAD_ROWS.min(mesh.side-y);
+            mesh.raster_strip(y,rows,&mut result[y*mesh.side*2..],&mut depth);
+        }
+        result
+    }
+    #[test] fn dinosaur_detail_and_deformation_render() {
+        let rest=HeadMesh::new(HeadPose::default(),Mood::Happy,0,false,Some(StretchPose::default()));
+        assert!(rest.count>250 && rest.count<=MAX_TRIANGLES);
+        let original=image(&rest);
+        let lit=original.chunks_exact(2).filter(|p|p[0]!=0 || p[1]!=0).count();
+        assert!(lit>5000);
+        let pulled=HeadMesh::new(HeadPose::default(),Mood::Happy,0,false,
+            Some(StretchPose{x:233,y:247,dx:50,dy:20}));
+        assert_eq!(rest.count,pulled.count);
+        let changed=original.chunks_exact(2).zip(image(&pulled).chunks_exact(2)).filter(|(a,b)|a!=b).count();
+        assert!(changed>500);
+        let sad=HeadMesh::new(HeadPose::default(),Mood::Sad,0,false,Some(StretchPose::default()));
+        assert_ne!(original,image(&sad));
+    }
+    #[test] fn all_models_fit_capacity_and_dinosaur_stays_in_region() {
+        for rotation in [0,90,180,270] {
+            for mood in [Mood::Happy,Mood::Neutral,Mood::Sad] {
+                for dog in [false,true] {
+                    let mesh=HeadMesh::new(HeadPose{yaw:730,pitch:400},mood,rotation,dog,None);
+                    assert!(mesh.count<=MAX_TRIANGLES);
+                }
+                for (x,y,dx,dy) in [(233,233,65,65),(290,235,65,0),(176,235,-65,0),(233,165,0,-65)] {
+                    let mesh=HeadMesh::new(HeadPose::default(),mood,rotation,false,Some(StretchPose{x,y,dx,dy}));
+                    assert!(mesh.triangles[..mesh.count].iter().flat_map(|t|t.p).all(|p|
+                        p.x>=0 && p.y>=0 && (p.x as usize)<mesh.side && (p.y as usize)<mesh.side));
+                }
+            }
+        }
+    }
+}
