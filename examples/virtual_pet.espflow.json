@@ -74,7 +74,8 @@
         "rim_px": 8,
         "gap_px": 4,
         "rotation": 270,
-        "panel": "auto"
+        "panel": "auto",
+        "face_mode": "low_poly"
       }
     }
   ],

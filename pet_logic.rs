@@ -8,6 +8,7 @@ pub struct Config {
     pub rim_px: u16,
     pub gap_px: u16,
     pub rotation: u16,
+    pub face_3d: bool,
     pub co5300: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +29,27 @@ impl Frame {
 // display transaction advances by at most three outer-edge pixels.
 pub fn sweep_chunks(span:f32,radius:f32)->usize {
     ((span*radius/3.0) as usize+1).max(1)
+}
+// Tenths of a degree, avoiding floating-point equality for dirty tracking.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct HeadPose {pub yaw:i32,pub pitch:i32}
+#[derive(Default)]
+pub struct HeadDrag {pub pose:HeadPose,last:Option<(i32,i32)>}
+impl HeadDrag {
+    pub fn sample(&mut self,point:Option<(i32,i32)>) {
+        if let (Some((x,y)),Some((px,py)))=(point,self.last) {
+            self.pose.yaw=(self.pose.yaw+(x-px)*8).rem_euclid(3600);
+            self.pose.pitch=(self.pose.pitch+(y-py)*8).clamp(-750,750);
+        }
+        self.last=point;
+    }
+}
+// FT3168 TD_STATUS, P1_XH/XL and P1_YH/YL, all in one coherent read.
+pub fn touch_point(report:[u8;5])->Option<(usize,usize)> {
+    if report[0]&0x0f==0 {return None;}
+    let x=(usize::from(report[1]&0x0f)<<8)|usize::from(report[2]);
+    let y=(usize::from(report[3]&0x0f)<<8)|usize::from(report[4]);
+    if x<466 && y<466 {Some((x,y))}else{None}
 }
 pub struct Game {
     pub config: Config,
@@ -137,7 +159,7 @@ pub fn power_status(mv: u16) -> PowerStatus {
 mod tests {
     use super::*;
     fn cfg() -> Config { Config {segments:5,segment_ms:5000,blank_ms:5000,
-        blink_ms:500,rim_px:8,gap_px:4,rotation:270,co5300:false} }
+        blink_ms:500,rim_px:8,gap_px:4,rotation:270,face_3d:false,co5300:false} }
     #[test] fn pulse_targets_keep_original_timing() {
         let mut g=Game::new(cfg(),0);
         for slot in 0..5 {
@@ -168,6 +190,21 @@ mod tests {
             assert!((previous-span).abs()<0.00001);
         }
         assert!(sweep_chunks(core::f32::consts::TAU/5.0,radius)>90);
+    }
+    #[test] fn head_drag_reanchors_and_clamps() {
+        let mut drag=HeadDrag::default();
+        drag.sample(Some((100,100)));assert_eq!(drag.pose,HeadPose::default());
+        drag.sample(Some((125,80)));assert_eq!(drag.pose,HeadPose{yaw:200,pitch:-160});
+        drag.sample(None);drag.sample(Some((300,400)));
+        assert_eq!(drag.pose,HeadPose{yaw:200,pitch:-160});
+        drag.sample(Some((300,0)));assert_eq!(drag.pose.pitch,-750);
+        drag.sample(Some((300,465)));assert_eq!(drag.pose.pitch,750);
+        drag.sample(Some((0,465)));assert_eq!(drag.pose.yaw,1400);
+    }
+    #[test] fn ft3168_coordinate_packet() {
+        assert_eq!(touch_point([1,0x81,0x23,0x01,0x45]),Some((291,325)));
+        assert_eq!(touch_point([0,0,0,0,0]),None);
+        assert_eq!(touch_point([1,0x0f,0xff,0,0]),None);
     }
     #[test] fn timeline() {
         let mut g=Game::new(cfg(),0);

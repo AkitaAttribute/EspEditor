@@ -191,7 +191,7 @@ function inspect(){
     for(const spec of catalog.pet_config_fields){
      const input=inputs[spec.key];
      if(!input.checkValidity())throw Error('Invalid '+spec.label+'.');
-     data[spec.key]=spec.key==='panel'?input.value:Number(input.value);
+     data[spec.key]=spec.options&&typeof spec.options[0]==='string'?input.value:Number(input.value);
     }
     if(data.blink_ms>data.segment_ms)throw Error('Blink interval cannot exceed segment duration.');
     if(data.gap_px*data.segments>=1400)throw Error('Segment gaps exceed usable circumference.');

@@ -11,7 +11,8 @@ use esp_hal::{
     spi::{Mode, master::{Spi, SpiDma, Config as SpiConfig, Command, Address, DataMode}},
     time::{Instant,Rate},
 };
-use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status,sweep_chunks};
+use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status,sweep_chunks,HeadDrag,HeadPose,touch_point};
+use super::pet_head::{HeadMesh,HEAD_SIDE,HEAD_LEFT,HEAD_ROWS};
 use esp_println::println;
 
 const W: usize = 466;
@@ -49,6 +50,8 @@ pub struct Hardware {
     touch: I2c<'static,Blocking>,
     button: Input<'static>,
     button_drawn: bool,
+    head_drag: HeadDrag,
+    last_pose: Option<HeadPose>,
     _power: Output<'static>,
     _reset: Output<'static>,
     game: Game,
@@ -291,7 +294,7 @@ impl Hardware {
             Err(e)=>{println!("[pet] Battery ADC calibration unavailable: {:?}",e);None}
         };
         let mut game=Game::new(c,now());let frame=game.update(now());
-        let mut hw=Self{spi,touch,button,button_drawn:false,_power:power,_reset:reset,game,frame,last:None,
+        let mut hw=Self{spi,touch,button,button_drawn:false,head_drag:HeadDrag::default(),last_pose:None,_power:power,_reset:reset,game,frame,last:None,
             last_overlay:None,touch_indicator:PressIndicator::default(),
             battery_adc,supply_mv:None,last_battery_ms:None,
             button_edge:Debounce::default(),touch_edge:Debounce::default(),last_input_ms:None,inputs_ready:false,last_heartbeat:0,co5300};
@@ -343,14 +346,22 @@ impl Hardware {
         if press {self.apply_comfort(time);}
         if self.last_input_ms.is_some_and(|last|time.saturating_sub(last)<5) {return;}
         self.last_input_ms=Some(time);
-        let mut count=[0u8;1];
-        let tap=if self.touch.write_read(0x38u8,&[0x02],&mut count).is_ok() {
-            let touched=(count[0]&0x0f)!=0;
+        let mut report=[0u8;5];
+        let tap=if self.touch.write_read(0x38u8,&[0x02],&mut report).is_ok() {
+            let touched=(report[0]&0x0f)!=0;
+            if self.game.config.face_3d {
+                let point=touch_point(report).map(|(x,y)| {
+                    let (lx,ly)=logical_pixel(x,y,self.game.config.rotation);
+                    (lx as i32,ly as i32)
+                });
+                self.head_drag.sample(point);
+            }
             let edge=self.touch_edge.sample(touched,time);
             self.touch_indicator.sample(self.touch_edge.held(),time);
             edge
         } else {
             self.touch_edge.missing_report();
+            self.head_drag.sample(None);
             false
         };
         if tap {self.apply_comfort(time);}
@@ -433,16 +444,49 @@ impl Hardware {
             }
         }
     }
+    fn draw_head(&mut self,pose:HeadPose,mood:Mood,rotation:u16) {
+        let mesh=HeadMesh::new(pose,mood,rotation);
+        let mut pixels=[0u8;HEAD_SIDE*HEAD_ROWS*2];
+        let mut depth=[i16::MIN;HEAD_SIDE*HEAD_ROWS];
+        for y in (0..HEAD_SIDE).step_by(HEAD_ROWS) {
+            self.input();
+            let rows=HEAD_ROWS.min(HEAD_SIDE-y);
+            mesh.raster_strip(y,rows,&mut pixels,&mut depth);
+            region(&mut self.spi,HEAD_LEFT,HEAD_LEFT+y,HEAD_SIDE,rows,self.co5300,
+                &pixels[..HEAD_SIDE*rows*2]);
+        }
+    }
+    // Model frames only touch the central rectangle. Status overlays get
+    // their own small rectangles, so a battery/touch change cannot erase it.
+    fn draw_status_rect(&mut self,x:usize,y:usize,w:usize,h:usize,frame:Frame,overlay:Overlay) {
+        let cfg=self.game.config;
+        let (x0,y0,width,rows)=match cfg.rotation {
+            90=>(W-y-h,x,h,w),180=>(W-x-w,W-y-h,w,h),
+            270=>(y,W-x-w,h,w),_=>(x,y,w,h),
+        };
+        let mut pixels=[0u8;52*24*2];
+        for row in 0..rows {
+            for col in 0..width {
+                let (lx,ly)=logical_pixel(x0+col,y0+row,cfg.rotation);
+                let bytes=pixel(lx,ly,frame,cfg,overlay).to_be_bytes();
+                let i=(row*width+col)*2;
+                pixels[i]=bytes[0];pixels[i+1]=bytes[1];
+            }
+        }
+        region(&mut self.spi,x0,y0,width,rows,self.co5300,&pixels[..width*rows*2]);
+    }
     pub fn render(&mut self) {
         self.input();
         // Snapshot the visible frame; input may change live state during DMA.
         // Any new state is rendered on the next pass, never cached prematurely.
         let frame=self.frame;
+        let pose=self.head_drag.pose;
+        let pose_dirty=self.game.config.face_3d && self.last_pose!=Some(pose);
         let overlay=self.overlay(now());
         let touch_pending=self.touch_indicator.take_pending();
         let changed=self.last!=Some(frame);
         let full=self.last.is_none() || self.last_overlay.is_none();
-        if !changed && self.last_overlay==Some(overlay){
+        if !changed && !pose_dirty && self.last_overlay==Some(overlay){
             if touch_pending {self.touch_indicator.presented(now());}
             return;
         }
@@ -455,6 +499,7 @@ impl Hardware {
         for y in (0..W).step_by(ROWS) {
             self.input();
             let rows=ROWS.min(W-y);
+            if cfg.face_3d && !full {continue;}
             let face_half=if cfg.rotation==90 || cfg.rotation==270 {66}else{42};
             let face_dirty=mood_dirty && y<W/2+face_half && y+rows>W/2-face_half;
             if !full && !face_dirty && self.last_overlay.is_some_and(|old| !overlay.dirty_strip(old,y,rows,cfg.rotation)) {continue;}
@@ -470,6 +515,20 @@ impl Hardware {
                 }
             }
             strip(&mut self.spi,y,rows,self.co5300,&pixels[..rows*W*2]);
+        }
+        if cfg.face_3d {
+            if !full {
+                if self.last_overlay.is_some_and(|old|old.touch!=overlay.touch) {
+                    self.draw_status_rect(364,78,24,24,frame,overlay);
+                }
+                if self.last_overlay.is_some_and(|old|old.power!=overlay.power) {
+                    self.draw_status_rect(208,28,52,24,frame,overlay);
+                }
+            }
+            if full || mood_dirty || pose_dirty {
+                self.draw_head(pose,frame.mood,cfg.rotation);
+                self.last_pose=Some(pose);
+            }
         }
         self.last=Some(frame);
         self.last_overlay=Some(Overlay{button:self.button_drawn,..overlay});
@@ -534,6 +593,7 @@ fn pixel(x:usize,y:usize,frame:Frame,cfg:Config,overlay:Overlay)->u16 {
             if frame.rim_lit(slot) {return RIM;}
         }
     }
+    if cfg.face_3d {return 0;}
     const SCALE:usize=12;
     const WIDTH:usize=11*SCALE;
     const HEIGHT:usize=7*SCALE;

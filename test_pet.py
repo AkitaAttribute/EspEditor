@@ -21,7 +21,7 @@ class PetTests(SimpleTestCase):
         self.assertIn("rim_px: 8",rust)
 
     def test_bad_config(self):
-        for key,value in (("segments",0),("rim_px",20),("segment_ms",0),("panel","unknown")):
+        for key,value in (("segments",0),("rim_px",20),("segment_ms",0),("panel","unknown"),("face_mode","invalid")):
             other=deepcopy(SAMPLE)
             next(n for n in other["nodes"] if n["type"]=="pet_config")["data"][key]=value
             with self.assertRaises(CompileError): compile_flow(other)
@@ -154,3 +154,18 @@ class PetTests(SimpleTestCase):
         sweep=rust.split("fn sweep_ring(",1)[1].split("pub fn render",1)[0]
         self.assertIn("self.input();",sweep)
         self.assertNotIn("delay_millis",sweep)
+
+    def test_low_poly_face_mode_and_legacy_flows(self):
+        rust=compile_flow(SAMPLE)
+        self.assertIn("face_3d: true",rust)
+        self.assertIn("HeadMesh::new(pose,mood,rotation)",rust)
+        self.assertIn("mesh.raster_strip",rust)
+        self.assertIn("self.head_drag.sample(point)",rust)
+        self.assertIn("let mut report=[0u8;5]",rust)
+        self.assertIn("if cfg.face_3d && !full {continue;}",rust)
+        other=deepcopy(SAMPLE)
+        data=next(n for n in other["nodes"] if n["type"]=="pet_config")["data"]
+        data["face_mode"]="classic"
+        self.assertIn("face_3d: false",compile_flow(other))
+        del data["face_mode"]
+        self.assertIn("face_3d: true",compile_flow(other))
