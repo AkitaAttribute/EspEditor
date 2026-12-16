@@ -43,3 +43,21 @@ class NativeCompilerTests(SimpleTestCase):
 
     def test_native_page(self):
         self.assertContains(self.client.get("/native/"), "Build &amp; flash")
+
+    @patch("native.post_flash_serial",return_value="runtime")
+    @patch("native.command",return_value="flashed")
+    @patch("native.build",return_value=("firmware.elf","built"))
+    @patch("espeditor.list_ports.comports",return_value=[SimpleNamespace(device="COM5")])
+    def test_native_flash_diagnostics_option(self,ports,build,command,serial):
+        for enabled in (False,True):
+            r=self.client.post("/api/native/operation/",{"action":"flash","port":"COM5",
+                "text":SAMPLE,"confirm":True,"diagnostics":enabled},content_type="application/json")
+            self.assertEqual(r.status_code,200)
+            self.assertEqual(build.call_args.kwargs["diagnostics"],enabled)
+        serial.assert_called_once_with("COM5")
+        self.assertContains(self.client.get("/native/"),'id="diagnostics"')
+
+    def test_diagnostics_requires_boolean(self):
+        r=self.client.post("/api/native/operation/",{"action":"build","text":SAMPLE,
+            "diagnostics":"false"},content_type="application/json")
+        self.assertEqual(r.status_code,400)

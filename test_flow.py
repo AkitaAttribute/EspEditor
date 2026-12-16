@@ -58,16 +58,32 @@ class FlowTests(SimpleTestCase):
         self.assertEqual(r.status_code,400)
         build.assert_not_called()
 
+    @patch("native.post_flash_serial")
     @patch("native.command",return_value="flashed")
     @patch("native.build",return_value=("firmware.elf","built"))
     @patch("espeditor.list_ports.comports",return_value=[SimpleNamespace(device="COM5")])
-    def test_flash(self,ports,build,command):
+    def test_flash(self,ports,build,command,serial):
         r = self.client.post("/api/flow/operation/",{"action":"flash","port":"COM5","flow":SAMPLE,"confirm":True},content_type="application/json")
         self.assertEqual(r.status_code,200)
         from flow_metadata import embed
-        build.assert_called_once_with(embed(compile_flow(SAMPLE), SAMPLE))
+        build.assert_called_once_with(embed(compile_flow(SAMPLE), SAMPLE), diagnostics=False)
+        serial.assert_not_called()
         self.assertIn("COM5",command.call_args.args[0])
 
+    @patch("native.post_flash_serial",return_value="runtime")
+    @patch("native.command",return_value="flashed")
+    @patch("native.build",return_value=("firmware.elf","built"))
+    @patch("espeditor.list_ports.comports",return_value=[SimpleNamespace(device="COM5")])
+    def test_flash_diagnostics_enabled(self,ports,build,command,serial):
+        from pet_flow import SAMPLE as PET
+        r=self.client.post("/api/flow/operation/",{"action":"flash","port":"COM5","flow":PET,
+                           "confirm":True,"diagnostics":True},content_type="application/json")
+        self.assertEqual(r.status_code,200)
+        self.assertTrue(build.call_args.kwargs["diagnostics"])
+        serial.assert_called_once_with("COM5")
+        self.assertIn("runtime",r.json()["output"])
+        self.assertContains(self.client.get("/"),'id="diagnostics"')
+    
     def test_optional_main_helpers(self):
         rust=compile_flow(SAMPLE)
         self.assertIn("use esp_println::println;",rust)

@@ -135,15 +135,25 @@ def status():
             "output": "\n".join(output)}
 
 
-def build(source):
+def diagnostics_option(data):
+    value = data.get("diagnostics", False)
+    if type(value) is not bool:
+        raise ValueError("Diagnostics must be a boolean.")
+    return value
+
+
+def build(source, diagnostics=False):
     progress.report("Preparing Cargo project for ESP32-S3.", "Preparing source")
     PROJECT.mkdir(parents=True, exist_ok=True)
     shutil.copytree(ROOT / "native_project", PROJECT, dirs_exist_ok=True)
     (PROJECT / "src").mkdir(exist_ok=True)
     (PROJECT / "src" / "main.rs").write_text(source, encoding="utf-8")
     progress.report("Starting release build. Cargo may fetch dependencies on the first build.", "Compiling Rust")
-    output = command(["rustup", "run", "esp", "cargo", "build", "--release",
-                      "--target", TARGET], cwd=PROJECT)
+    args = ["rustup", "run", "esp", "cargo", "build", "--release", "--target", TARGET]
+    if diagnostics:
+        args += ["--features", "pet-diagnostics"]
+    progress.report("Firmware diagnostics: " + ("enabled" if diagnostics else "disabled") + ".")
+    output = command(args, cwd=PROJECT)
     artifact = PROJECT / "target" / TARGET / "release" / "espeditor-native"
     if not artifact.is_file():
         raise OSError("Cargo completed without producing the expected firmware ELF.")
@@ -197,6 +207,7 @@ def operation(request):
         action = data.get("action")
         if action not in ("translate", "build", "flash"):
             raise ValueError("Unknown native action.")
+        diagnostics = diagnostics_option(data)
         mode = data.get("mode", "friendly")
         if mode not in ("friendly", "rust"):
             raise ValueError("Unknown source mode.")
@@ -211,12 +222,15 @@ def operation(request):
                 port = device_port(data.get("port"))
                 if data.get("confirm") is not True:
                     raise ValueError("Confirm firmware replacement.")
-            artifact, output = build(rust)
+            artifact, output = build(rust, diagnostics=diagnostics)
             if action == "flash":
                 progress.report("Opening serial port " + port + ". Keep USB connected.", "Connecting to ESP32")
                 output += "\n" + command(["espflash", "flash", "--chip", "esp32s3",
                                           "--port", port, str(artifact)], cwd=PROJECT, timeout=240)
-                output += post_flash_serial(port)
+                if diagnostics:
+                    output += post_flash_serial(port)
+                else:
+                    progress.report("Runtime serial capture skipped (diagnostics disabled).")
             progress.report("Operation completed successfully.", "Complete")
             return JsonResponse({"rust": rust, "output": output})
         finally:

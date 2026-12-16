@@ -270,3 +270,7 @@ All face modes share the same logical upright orientation. The classic emoticon 
 The pet renderer now uses single-owner static workspaces for its main display strip, projected mesh, head color buffer and depth strip. The mesh is rebuilt in place. Startup serial diagnostics distinguish background transfer, mesh construction, rasterization, and the first runtime heartbeat; the post-flash console samples for six seconds. A successful flash alone does not verify runtime health.
 
 Runtime protection: touch transactions have an 8 ms software timeout and a finite bus timeout; battery ADC conversion polling is bounded to 8 ms per sample batch. A 5-second TIMG0 watchdog is fed only after a completed rendering pass, and restarts the device if a peripheral stalls indefinitely. Serial output includes boot reset reason, I2C/ADC error counts, and render duration. The watchdog is recovery, not proof that a particular peripheral caused a freeze.
+
+### Optional firmware diagnostics
+
+The **Firmware diagnostics** checkbox next to the native flash controls is unchecked by default. When enabled, native builds use Cargo's `pet-diagnostics` feature and flashing captures six seconds of serial output. When unchecked, built-in pet diagnostic printing is compiled out and automatic serial capture is skipped. User-authored Print/log nodes, the panic handler, peripheral timeouts, and the watchdog are unchanged. The setting also applies to Build, and does not modify saved flow JSON. Direct Cargo builds can use `--features pet-diagnostics` to enable the same diagnostics.

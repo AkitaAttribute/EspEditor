@@ -253,3 +253,12 @@ class PetTests(SimpleTestCase):
         self.assertNotIn("adc.read_blocking(pin)",rust)
         body=rust.split("pub fn input(&mut self) {",1)[1].split("fn selection_action",1)[0]
         self.assertNotIn("watchdog.feed()",body)
+
+    def test_pet_logging_is_compile_time_optional(self):
+        rust=compile_flow(SAMPLE)
+        self.assertIn('if cfg!(feature = "pet-diagnostics") { println!',rust)
+        self.assertIn('pet_log!("[pet] Alive:',rust)
+        self.assertIn('pet_log!("[pet] Supply',rust)
+        self.assertNotIn('println!("[pet]',rust)
+        self.assertIn("self.watchdog.feed()",rust)
+        self.assertIn("SoftwareTimeout::Transaction",rust)

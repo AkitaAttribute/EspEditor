@@ -33,6 +33,7 @@ def operation(request):
         action = data.get("action")
         if action not in ("validate", "generate", "build", "flash"):
             raise ValueError("Unknown flow action.")
+        diagnostics = native.diagnostics_option(data)
         progress.report("Validating flow and generating native Rust source.", "Generating Rust")
         current = migrate_flow(data.get("flow"))
         rust = embed(compile_flow(current), current)
@@ -45,12 +46,15 @@ def operation(request):
                 if data.get("confirm") is not True:
                     raise ValueError("Confirm firmware replacement.")
                 port = device_port(data.get("port"))
-            artifact, output = native.build(rust)
+            artifact, output = native.build(rust, diagnostics=diagnostics)
             if action == "flash":
                 progress.report("Opening serial port " + port + ". Keep USB connected.", "Connecting to ESP32")
                 output += "\n" + native.command(["espflash", "flash", "--chip", "esp32s3",
                     "--port", port, str(artifact)], cwd=native.PROJECT, timeout=240)
-                output += native.post_flash_serial(port)
+                if diagnostics:
+                    output += native.post_flash_serial(port)
+                else:
+                    progress.report("Runtime serial capture skipped (diagnostics disabled).")
             progress.report("Operation completed successfully.", "Complete")
             return JsonResponse({"rust": rust, "output": output})
         finally:

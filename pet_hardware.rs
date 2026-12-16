@@ -17,6 +17,13 @@ use esp_hal::{
 use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status,sweep_chunks,HeadDrag,HeadPose,FaceStretch,StretchPose,touch_point,FaceMode,FaceSelector,SelectAction,SELECT_BANDS,SELECT_INNER,SELECT_OUTER,BUTTON_RECT,TOUCH_RECT,BATTERY_RECT,BUTTON_X,TOUCH_X,INDICATOR_Y,classic_glyph_cell,physical_rect};
 use super::pet_head::{HeadMesh,HEAD_SIDE,HEAD_STRETCH_SIDE,HEAD_ROWS};
 use esp_println::println;
+// Release builds omit built-in diagnostics unless the flash option enables
+// the Cargo feature. Explicit user print nodes and panic reporting are separate.
+macro_rules! pet_log {
+    ($($arg:tt)*) => {{
+        if cfg!(feature = "pet-diagnostics") { println!($($arg)*); }
+    }};
+}
 use static_cell::ConstStaticCell;
 
 const W: usize = 466;
@@ -126,30 +133,30 @@ fn read_register(spi: &mut DisplayBus, reg: u8) -> Option<u8> {
     spi.cs.set_high();
     match result {
         Ok(())=>Some(value[0]),
-        Err(e)=>{println!("[pet] LCD register 0x{:02x} read failed: {:?}",reg,e);None}
+        Err(e)=>{pet_log!("[pet] LCD register 0x{:02x} read failed: {:?}",reg,e);None}
     }
 }
 fn select_panel(spi: &mut DisplayBus, fallback_co5300: bool, force: bool) -> bool {
     let a=read_register(spi,0xda);
     let b=read_register(spi,0xda);
     let c=read_register(spi,0xda);
-    println!("[pet] LCD ID register 0xDA (3 reads): {:02x?}, {:02x?}, {:02x?}",a,b,c);
+    pet_log!("[pet] LCD ID register 0xDA (3 reads): {:02x?}, {:02x?}, {:02x?}",a,b,c);
     if force {
-        println!("[pet] Manual controller override selected");
+        pet_log!("[pet] Manual controller override selected");
         return fallback_co5300;
     }
     // Factory code selects SH8601 only when register 0xDA returns 0x86;
     // otherwise it uses CO5300, for which its expected ID is 0xFF.
     // All-high is ambiguous (could be an undriven bus), so say so explicitly.
     if [a,b,c].iter().filter(|v| **v==Some(0x86)).count()>=2 {
-        println!("[pet] SH8601 ID confirmed");
+        pet_log!("[pet] SH8601 ID confirmed");
         return false;
     }
     if a==Some(0xff)&&b==a&&c==a {
-        println!("[pet] All-high ID: using vendor CO5300 path; ID alone does not prove communication");
+        pet_log!("[pet] All-high ID: using vendor CO5300 path; ID alone does not prove communication");
         return true;
     }
-    println!("[pet] LCD ID inconclusive; following Waveshare default CO5300 path (force_sh8601 available)");
+    pet_log!("[pet] LCD ID inconclusive; following Waveshare default CO5300 path (force_sh8601 available)");
     true
 }
 fn window(spi: &mut DisplayBus, y: usize, rows: usize, x_offset:u16) {
@@ -234,15 +241,15 @@ fn ring_sample(x:usize,y:usize,cfg:Config)->Option<(u32,f32)> {
 impl Hardware {
     pub fn new(p: Peripherals, c: Config, force_panel: bool) -> Self {
         let delay=Delay::new();
-        println!("[pet] Reset reason: {:?}",reset_reason(Cpu::ProCpu));
+        pet_log!("[pet] Reset reason: {:?}",reset_reason(Cpu::ProCpu));
         let mut watchdog=TimerGroup::new(p.TIMG0).wdt;
         watchdog.set_timeout(MwdtStage::Stage0,Duration::from_millis(5000));
-        println!("[pet] Initializing AMOLED; preferred controller: {}", if c.co5300 {"CO5300"}else{"SH8601"});
+        pet_log!("[pet] Initializing AMOLED; preferred controller: {}", if c.co5300 {"CO5300"}else{"SH8601"});
         let power=Output::new(p.GPIO42,Level::High,OutputConfig::default());
         let mut reset=Output::new(p.GPIO21,Level::High,OutputConfig::default());
         delay.delay_millis(120);
         reset.set_low();delay.delay_millis(120);reset.set_high();delay.delay_millis(120);
-        println!("[pet] GPIO42 power on, GPIO21 reset complete");
+        pet_log!("[pet] GPIO42 power on, GPIO21 reset complete");
         let (rx,rd,tx,td)=dma_buffers!(64,BYTES);
         // esp-hal 1.3 requires checked DMA-aligned references, not raw slices.
         let rx_buf = DmaRxBuf::new(DmaAlignedMut::new(rd).unwrap(), DmaAlignedMut::new(rx).unwrap()).unwrap();
@@ -253,9 +260,9 @@ impl Hardware {
             .with_buffers(rx_buf,tx_buf);
         let cs=Output::new(p.GPIO9,Level::High,OutputConfig::default());
         let mut spi=DisplayBus{qspi,cs};
-        println!("[pet] QSPI DMA configured with manual GPIO9 CS at 1 MHz");
+        pet_log!("[pet] QSPI DMA configured with manual GPIO9 CS at 1 MHz");
         let co5300=select_panel(&mut spi,c.co5300,force_panel);
-        println!("[pet] Selected controller: {}",if co5300 {"CO5300"}else{"SH8601"});
+        pet_log!("[pet] Selected controller: {}",if co5300 {"CO5300"}else{"SH8601"});
         // Reinitialize after the ID transaction; reference reset timing.
         reset.set_low();delay.delay_millis(120);reset.set_high();delay.delay_millis(120);
         spi.configure(4);
@@ -272,7 +279,7 @@ impl Hardware {
             command(&mut spi,0x58,&[0x00]);delay.delay_millis(10);
             command(&mut spi,0x20,&[]);
             command(&mut spi,0x36,&[0x00]);
-            println!("[pet] CO5300 vendor-page, RGB565, brightness and display-on sequence transmitted");
+            pet_log!("[pet] CO5300 vendor-page, RGB565, brightness and display-on sequence transmitted");
         } else {
             command(&mut spi,0x36,&[0x00]);command(&mut spi,0x3a,&[0x55]);
             command(&mut spi,0x11,&[]);delay.delay_millis(120);
@@ -281,12 +288,12 @@ impl Hardware {
             command(&mut spi,0x51,&[0x00]);delay.delay_millis(10);
             command(&mut spi,0x29,&[]);delay.delay_millis(10);
             command(&mut spi,0x51,&[0xff]);
-            println!("[pet] SH8601 factory display-on sequence transmitted");
+            pet_log!("[pet] SH8601 factory display-on sequence transmitted");
         }
-        println!("[pet] Panel status: power mode 0x0A={:02x?}, pixel format 0x0C={:02x?}",read_register(&mut spi,0x0a),read_register(&mut spi,0x0c));
+        pet_log!("[pet] Panel status: power mode 0x0A={:02x?}, pixel format 0x0C={:02x?}",read_register(&mut spi,0x0a),read_register(&mut spi,0x0c));
         // Use a conservative pixel clock, with the original QSPI wire format.
         spi.configure(40);
-        println!("[pet] Startup display test: red, green, blue, white, black; 1000 ms total");
+        pet_log!("[pet] Startup display test: red, green, blue, white, black; 1000 ms total");
         let solid=RENDER_PIXELS.take();
         let cycle_start=now();
         for (index,(name,color)) in [("RED",0xf800u16),("GREEN",0x07e0),("BLUE",0x001f),("WHITE",0xffff),("BLACK",0x0000)].into_iter().enumerate() {
@@ -294,7 +301,7 @@ impl Hardware {
             for pixel in solid.chunks_exact_mut(2) {
                 pixel.copy_from_slice(&bytes);
             }
-            println!("[pet] Sending full-screen {} (RGB565 0x{:04x})",name,color);
+            pet_log!("[pet] Sending full-screen {} (RGB565 0x{:04x})",name,color);
             for y in (0..W).step_by(ROWS) {
                 let rows=ROWS.min(W-y);
                 strip(&mut spi,y,rows,co5300,&solid[..rows*W*2]);
@@ -303,17 +310,17 @@ impl Hardware {
             // a fixed hold on top of the transfer or accumulate timing drift.
             let deadline=cycle_start+200*(index as u64+1);
             let remaining=deadline.saturating_sub(now());
-            println!("[pet] {} transfer complete; remaining slot {} ms",name,remaining);
+            pet_log!("[pet] {} transfer complete; remaining slot {} ms",name,remaining);
             delay.delay_millis(deadline.saturating_sub(now()) as u32);
         }
-        println!("[pet] Startup color cycle completed in {} ms; starting virtual pet",now().saturating_sub(cycle_start));
+        pet_log!("[pet] Startup color cycle completed in {} ms; starting virtual pet",now().saturating_sub(cycle_start));
         let mut touch=I2c::new(p.I2C0,I2cConfig::default().with_frequency(Rate::from_khz(400))
             .with_timeout(BusTimeout::BusCycles(1024))
             .with_software_timeout(SoftwareTimeout::Transaction(Duration::from_millis(8)))).unwrap()
             .with_sda(p.GPIO47).with_scl(p.GPIO48);
         match touch.write(0x38u8,&[0,0]) {
-            Ok(())=>println!("[pet] FT3168 touch controller acknowledged"),
-            Err(e)=>println!("[pet] FT3168 initialization failed: {:?}",e),
+            Ok(())=>pet_log!("[pet] FT3168 touch controller acknowledged"),
+            Err(e)=>pet_log!("[pet] FT3168 initialization failed: {:?}",e),
         }
         let button=Input::new(p.GPIO0,InputConfig::default().with_pull(Pull::Up));
         // GPIO4 / ADC1 channel 3: 200k top, 100k bottom (VCC / 3).
@@ -323,9 +330,9 @@ impl Hardware {
         let battery_adc=match adc_config.enable_pin_with_cal::<_,AdcCalCurve<_>>(p.GPIO4,Attenuation::_11dB) {
             Ok(pin)=>match Adc::new(p.ADC1,adc_config) {
                 Ok(adc)=>Some((adc,pin)),
-                Err(e)=>{println!("[pet] Battery ADC init failed: {:?}",e);None}
+                Err(e)=>{pet_log!("[pet] Battery ADC init failed: {:?}",e);None}
             },
-            Err(e)=>{println!("[pet] Battery ADC calibration unavailable: {:?}",e);None}
+            Err(e)=>{pet_log!("[pet] Battery ADC calibration unavailable: {:?}",e);None}
         };
         let mut game=Game::new(c,now());let frame=game.update(now());
         let mut hw=Self{spi,watchdog,touch_errors:0,last_touch_error_ms:None,adc_errors:0,last_render_ms:0,render_pixels:solid,head_mesh:HEAD_MESH.take(),head_pixels:HEAD_PIXELS.take(),head_depth:HEAD_DEPTH.take(),touch,button,button_drawn:false,head_drag:HeadDrag::default(),last_pose:None,stretch:FaceStretch::default(),last_stretch:None,selector:FaceSelector::default(),selector_drawn:0,unlock_drawn:false,touch_inhibit:false,last_mode:None,_power:power,_reset:reset,game,frame,last:None,
@@ -336,12 +343,12 @@ impl Hardware {
         // before initial rendering and feed only when a render pass completes.
         hw.watchdog.enable();hw.watchdog.feed();
         hw.sample_battery(now());
-        println!("[pet] Drawing initial frame; face={:?}",c.face_mode());
+        pet_log!("[pet] Drawing initial frame; face={:?}",c.face_mode());
         hw.render();
-        println!("[pet] Initial frame transmitted; game loop running");
+        pet_log!("[pet] Initial frame transmitted; game loop running");
         hw.game=Game::new(c,now());hw.frame=hw.game.update(now());
         hw.inputs_ready=true;
-        println!("[pet] Input polling enabled; runtime ready");
+        pet_log!("[pet] Input polling enabled; runtime ready");
         hw
     }
     pub fn tick(&mut self) {
@@ -350,7 +357,7 @@ impl Hardware {
         self.sample_battery(time);
         if time.saturating_sub(self.last_heartbeat)>=1000 {
             self.last_heartbeat=time;
-            println!("[pet] Alive: mood={:?} completed={} blank={} render_ms={} i2c_errors={} adc_errors={}",
+            pet_log!("[pet] Alive: mood={:?} completed={} blank={} render_ms={} i2c_errors={} adc_errors={}",
                 self.frame.mood,self.frame.completed,self.frame.blank,self.last_render_ms,self.touch_errors,self.adc_errors);
         }
     }
@@ -370,7 +377,7 @@ impl Hardware {
                     Err(nb::Error::WouldBlock) if now()<deadline=>{},
                     Err(e)=>{
                         self.adc_errors=self.adc_errors.saturating_add(1);
-                        println!("[pet] Battery ADC conversion failed or timed out: {:?}",e);
+                        pet_log!("[pet] Battery ADC conversion failed or timed out: {:?}",e);
                         return;
                     }
                 }
@@ -378,7 +385,7 @@ impl Hardware {
         }
         let mv=((total*3+4)/8) as u16;
         self.supply_mv=Some(mv);
-        println!("[pet] Supply {} mV; power={:?}",mv,power_status(mv));
+        pet_log!("[pet] Supply {} mV; power={:?}",mv,power_status(mv));
     }
     fn overlay(&self, time:u64) -> Overlay {
         Overlay { button:self.button_drawn, touch:self.touch_indicator.visible(time),
@@ -424,7 +431,7 @@ impl Hardware {
             self.touch_errors=self.touch_errors.saturating_add(1);
             if self.last_touch_error_ms.is_none_or(|last|time.saturating_sub(last)>=1000) {
                 self.last_touch_error_ms=Some(time);
-                println!("[pet] Touch transaction failed: {:?}; total={}",touch_result,self.touch_errors);
+                pet_log!("[pet] Touch transaction failed: {:?}; total={}",touch_result,self.touch_errors);
             }
             self.touch_edge.missing_report();
             self.head_drag.sample(None);
@@ -484,7 +491,7 @@ impl Hardware {
         self.frame=self.game.update(time);
         if self.game.comfort(){
             self.frame=self.game.update(time);
-            println!("[pet] Comfort applied: {:?}; next mood decrease protected",self.frame.mood);
+            pet_log!("[pet] Comfort applied: {:?}; next mood decrease protected",self.frame.mood);
         }
     }
     fn draw_button(&mut self,down:bool) {
@@ -568,9 +575,9 @@ impl Hardware {
     }
     #[inline(never)]
     fn draw_head(&mut self,pose:HeadPose,mood:Mood,rotation:u16,stretch:Option<StretchPose>,dog:bool) {
-        if !self.inputs_ready {println!("[pet] Building initial head mesh");}
+        if !self.inputs_ready {pet_log!("[pet] Building initial head mesh");}
         self.head_mesh.rebuild(pose,mood,rotation,dog,stretch);
-        if !self.inputs_ready {println!("[pet] Initial head mesh ready; rasterizing");}
+        if !self.inputs_ready {pet_log!("[pet] Initial head mesh ready; rasterizing");}
         let side=if stretch.is_some(){HEAD_STRETCH_SIDE}else{HEAD_SIDE};
         let left=(W-side)/2;
         for y in (0..side).step_by(HEAD_ROWS) {
@@ -580,7 +587,7 @@ impl Hardware {
             region(&mut self.spi,left,left+y,side,rows,self.co5300,
                 &self.head_pixels[..side*rows*2]);
         }
-        if !self.inputs_ready {println!("[pet] Initial head raster complete");}
+        if !self.inputs_ready {pet_log!("[pet] Initial head raster complete");}
     }
     // Model frames only touch the central rectangle. Status overlays get
     // their own small rectangles, so a battery/touch change cannot erase it.
@@ -651,7 +658,7 @@ impl Hardware {
             }
             strip(&mut self.spi,y,rows,self.co5300,&self.render_pixels[..rows*W*2]);
         }
-        if !self.inputs_ready {println!("[pet] Initial background transmitted");}
+        if !self.inputs_ready {pet_log!("[pet] Initial background transmitted");}
         if cfg.face_3d {
             if !full {
                 if self.last_overlay.is_some_and(|old|old.touch!=overlay.touch) {
@@ -678,7 +685,7 @@ impl Hardware {
     fn finish_render(&mut self,start:u64) {
         self.last_render_ms=now().saturating_sub(start);
         if self.last_render_ms>=250 {
-            println!("[pet] Slow render: {} ms",self.last_render_ms);
+            pet_log!("[pet] Slow render: {} ms",self.last_render_ms);
         }
         self.watchdog.feed();
     }
