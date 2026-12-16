@@ -6,10 +6,13 @@ use esp_hal::{
     analog::adc::{Adc, AdcConfig, AdcPin, AdcCalCurve, Attenuation},
     dma::{aligned::DmaAlignedMut,DmaRxBuf,DmaTxBuf}, dma_buffers,
     gpio::{Input, InputConfig, Level, Output, OutputConfig, Pull},
-    i2c::master::{I2c,Config as I2cConfig},
-    peripherals::{Peripherals, ADC1, GPIO4},
+    i2c::master::{I2c,Config as I2cConfig,BusTimeout,SoftwareTimeout},
+    peripherals::{Peripherals, ADC1, GPIO4, TIMG0},
+    timer::timg::{TimerGroup,Wdt,MwdtStage},
+    rtc_cntl::reset_reason,
+    system::Cpu,
     spi::{Mode, master::{Spi, SpiDma, Config as SpiConfig, Command, Address, DataMode}},
-    time::{Instant,Rate},
+    time::{Instant,Rate,Duration},
 };
 use super::pet_logic::{Config,Game,Frame,Mood,Debounce,PressIndicator,PowerStatus,power_status,sweep_chunks,HeadDrag,HeadPose,FaceStretch,StretchPose,touch_point,FaceMode,FaceSelector,SelectAction,SELECT_BANDS,SELECT_INNER,SELECT_OUTER,BUTTON_RECT,TOUCH_RECT,BATTERY_RECT,BUTTON_X,TOUCH_X,INDICATOR_Y,classic_glyph_cell,physical_rect};
 use super::pet_head::{HeadMesh,HEAD_SIDE,HEAD_STRETCH_SIDE,HEAD_ROWS};
@@ -55,6 +58,11 @@ impl Overlay {
 }
 pub struct Hardware {
     spi: DisplayBus,
+    watchdog:Wdt<TIMG0<'static>>,
+    touch_errors:u32,
+    last_touch_error_ms:Option<u64>,
+    adc_errors:u32,
+    last_render_ms:u64,
     render_pixels:&'static mut [u8;BYTES],
     head_mesh:&'static mut HeadMesh,
     head_pixels:&'static mut [u8;HEAD_STRETCH_SIDE*HEAD_ROWS*2],
@@ -226,6 +234,9 @@ fn ring_sample(x:usize,y:usize,cfg:Config)->Option<(u32,f32)> {
 impl Hardware {
     pub fn new(p: Peripherals, c: Config, force_panel: bool) -> Self {
         let delay=Delay::new();
+        println!("[pet] Reset reason: {:?}",reset_reason(Cpu::ProCpu));
+        let mut watchdog=TimerGroup::new(p.TIMG0).wdt;
+        watchdog.set_timeout(MwdtStage::Stage0,Duration::from_millis(5000));
         println!("[pet] Initializing AMOLED; preferred controller: {}", if c.co5300 {"CO5300"}else{"SH8601"});
         let power=Output::new(p.GPIO42,Level::High,OutputConfig::default());
         let mut reset=Output::new(p.GPIO21,Level::High,OutputConfig::default());
@@ -296,7 +307,9 @@ impl Hardware {
             delay.delay_millis(deadline.saturating_sub(now()) as u32);
         }
         println!("[pet] Startup color cycle completed in {} ms; starting virtual pet",now().saturating_sub(cycle_start));
-        let mut touch=I2c::new(p.I2C0,I2cConfig::default().with_frequency(Rate::from_khz(400))).unwrap()
+        let mut touch=I2c::new(p.I2C0,I2cConfig::default().with_frequency(Rate::from_khz(400))
+            .with_timeout(BusTimeout::BusCycles(1024))
+            .with_software_timeout(SoftwareTimeout::Transaction(Duration::from_millis(8)))).unwrap()
             .with_sda(p.GPIO47).with_scl(p.GPIO48);
         match touch.write(0x38u8,&[0,0]) {
             Ok(())=>println!("[pet] FT3168 touch controller acknowledged"),
@@ -315,10 +328,13 @@ impl Hardware {
             Err(e)=>{println!("[pet] Battery ADC calibration unavailable: {:?}",e);None}
         };
         let mut game=Game::new(c,now());let frame=game.update(now());
-        let mut hw=Self{spi,render_pixels:solid,head_mesh:HEAD_MESH.take(),head_pixels:HEAD_PIXELS.take(),head_depth:HEAD_DEPTH.take(),touch,button,button_drawn:false,head_drag:HeadDrag::default(),last_pose:None,stretch:FaceStretch::default(),last_stretch:None,selector:FaceSelector::default(),selector_drawn:0,unlock_drawn:false,touch_inhibit:false,last_mode:None,_power:power,_reset:reset,game,frame,last:None,
+        let mut hw=Self{spi,watchdog,touch_errors:0,last_touch_error_ms:None,adc_errors:0,last_render_ms:0,render_pixels:solid,head_mesh:HEAD_MESH.take(),head_pixels:HEAD_PIXELS.take(),head_depth:HEAD_DEPTH.take(),touch,button,button_drawn:false,head_drag:HeadDrag::default(),last_pose:None,stretch:FaceStretch::default(),last_stretch:None,selector:FaceSelector::default(),selector_drawn:0,unlock_drawn:false,touch_inhibit:false,last_mode:None,_power:power,_reset:reset,game,frame,last:None,
             last_overlay:None,touch_indicator:PressIndicator::default(),
             battery_adc,supply_mv:None,last_battery_ms:None,
             button_edge:Debounce::default(),touch_edge:Debounce::default(),last_input_ms:None,inputs_ready:false,last_heartbeat:0,co5300};
+        // A blocked peripheral cannot permanently freeze the device. Arm
+        // before initial rendering and feed only when a render pass completes.
+        hw.watchdog.enable();hw.watchdog.feed();
         hw.sample_battery(now());
         println!("[pet] Drawing initial frame; face={:?}",c.face_mode());
         hw.render();
@@ -334,7 +350,8 @@ impl Hardware {
         self.sample_battery(time);
         if time.saturating_sub(self.last_heartbeat)>=1000 {
             self.last_heartbeat=time;
-            println!("[pet] Alive: mood={:?} completed={} blank={}",self.frame.mood,self.frame.completed,self.frame.blank);
+            println!("[pet] Alive: mood={:?} completed={} blank={} render_ms={} i2c_errors={} adc_errors={}",
+                self.frame.mood,self.frame.completed,self.frame.blank,self.last_render_ms,self.touch_errors,self.adc_errors);
         }
     }
     fn sample_battery(&mut self, time:u64) {
@@ -342,11 +359,21 @@ impl Hardware {
         self.last_battery_ms=Some(time);
         let Some((adc,pin))=self.battery_adc.as_mut() else { return; };
         let mut total=0u32;
-        // Average eight calibrated samples to reduce ADC noise.
+        // Average eight calibrated samples, but never spin indefinitely
+        // waiting for conversion completion. Preserve the previous valid
+        // voltage on transient errors and retry at the next scheduled poll.
+        let deadline=now().saturating_add(8);
         for _ in 0..8 {
-            match adc.read_blocking(pin) {
-                Ok(mv)=>total+=u32::from(mv),
-                Err(e)=>{self.supply_mv=None;println!("[pet] Battery ADC read failed: {:?}",e);return;}
+            loop {
+                match adc.read_oneshot(pin) {
+                    Ok(mv)=>{total+=u32::from(mv);break;},
+                    Err(nb::Error::WouldBlock) if now()<deadline=>{},
+                    Err(e)=>{
+                        self.adc_errors=self.adc_errors.saturating_add(1);
+                        println!("[pet] Battery ADC conversion failed or timed out: {:?}",e);
+                        return;
+                    }
+                }
             }
         }
         let mv=((total*3+4)/8) as u16;
@@ -370,7 +397,8 @@ impl Hardware {
         if self.last_input_ms.is_some_and(|last|time.saturating_sub(last)<5) {self.service_selection(time);return;}
         self.last_input_ms=Some(time);
         let mut report=[0u8;5];
-        let tap=if self.touch.write_read(0x38u8,&[0x02],&mut report).is_ok() {
+        let touch_result=self.touch.write_read(0x38u8,&[0x02],&mut report);
+        let tap=if touch_result.is_ok() {
             let touched=(report[0]&0x0f)!=0;
             let point=touch_point(report).map(|(x,y)| {
                 let (lx,ly)=logical_pixel(x,y,self.game.config.rotation);
@@ -393,6 +421,11 @@ impl Hardware {
             self.touch_indicator.sample(self.touch_edge.held(),time);
             edge && !inhibit
         } else {
+            self.touch_errors=self.touch_errors.saturating_add(1);
+            if self.last_touch_error_ms.is_none_or(|last|time.saturating_sub(last)>=1000) {
+                self.last_touch_error_ms=Some(time);
+                println!("[pet] Touch transaction failed: {:?}; total={}",touch_result,self.touch_errors);
+            }
             self.touch_edge.missing_report();
             self.head_drag.sample(None);
             false
@@ -572,6 +605,7 @@ impl Hardware {
     }
     #[inline(never)]
     pub fn render(&mut self) {
+        let render_start=now();
         self.input();
         // Snapshot the visible frame; input may change live state during DMA.
         // Any new state is rendered on the next pass, never cached prematurely.
@@ -589,6 +623,7 @@ impl Hardware {
         let full=self.last.is_none() || self.last_overlay.is_none();
         if !changed && !pose_dirty && !mode_dirty && self.last_overlay==Some(overlay){
             if touch_pending {self.touch_indicator.presented(now());}
+            self.finish_render(render_start);
             return;
         }
         if let Some(old)=self.last {self.sweep_ring(old,frame,cfg);}
@@ -638,6 +673,14 @@ impl Hardware {
         self.last_mode=Some(mode);
         self.last_overlay=Some(Overlay{button:self.button_drawn,selection:self.selector_drawn,unlock:self.unlock_drawn,..overlay});
         if touch_pending {self.touch_indicator.presented(now());}
+        self.finish_render(render_start);
+    }
+    fn finish_render(&mut self,start:u64) {
+        self.last_render_ms=now().saturating_sub(start);
+        if self.last_render_ms>=250 {
+            println!("[pet] Slow render: {} ms",self.last_render_ms);
+        }
+        self.watchdog.feed();
     }
 }
 // 5x7 text glyphs rendered at 12x scale; no image assets.

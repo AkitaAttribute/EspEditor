@@ -101,7 +101,7 @@ class PetTests(SimpleTestCase):
     def test_pet_status_indicators_and_calibrated_adc(self):
         rust=compile_flow(SAMPLE)
         for text in ("GPIO4","AdcCalCurve","Attenuation::_11dB",
-                     "adc.read_blocking(pin)", "total*3", "sample_battery(time)",
+                     "adc.read_oneshot(pin)", "total*3", "sample_battery(time)",
                      "button:self.button_drawn",
                      "self.touch_indicator.sample(self.touch_edge.held(),time)",
                      "overlay.dirty_strip", "battery_pixel", "PowerStatus::External"):
@@ -239,3 +239,16 @@ class PetTests(SimpleTestCase):
             self.assertIn(text,rust)
         self.assertNotIn("let mut pixels=[0u8;BYTES]",rust)
         self.assertNotIn("let mesh=HeadMesh::new",rust)
+
+    def test_runtime_peripheral_deadlines_and_watchdog(self):
+        rust=compile_flow(SAMPLE)
+        for text in ("SoftwareTimeout::Transaction(Duration::from_millis(8))",
+                     "BusTimeout::BusCycles(1024)", "let deadline=now().saturating_add(8)",
+                     "Err(nb::Error::WouldBlock) if now()<deadline",
+                     "TimerGroup::new(p.TIMG0).wdt", "MwdtStage::Stage0,Duration::from_millis(5000)",
+                     "self.finish_render(render_start)", "self.watchdog.feed()",
+                     "reset_reason(Cpu::ProCpu)", "i2c_errors={} adc_errors={}"):
+            self.assertIn(text,rust)
+        self.assertNotIn("adc.read_blocking(pin)",rust)
+        body=rust.split("pub fn input(&mut self) {",1)[1].split("fn selection_action",1)[0]
+        self.assertNotIn("watchdog.feed()",body)
