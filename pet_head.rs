@@ -100,13 +100,13 @@ impl HeadMesh {
             self.tri(a,c,d,crest,true);self.tri(c,b,d,crest,true);
             self.tri(a,b,d,[187,108,42],true);
         }
-        self.dome(v(0.0,0.06,0.08),0.93,0.98,0.64,16,3,skin,true);
+        self.dome(v(0.0,0.06,0.08),0.93,0.98,0.64,14,3,skin,true);
         // Pale lower jaw, broad forward muzzle and raised eye sockets.
         self.dome(v(0.0,-0.57,0.39),0.65,0.35,0.43,12,2,cream,true);
-        self.dome(v(0.0,-0.17,0.50),0.78,0.47,0.66,16,3,snout,true);
+        self.dome(v(0.0,-0.17,0.50),0.78,0.47,0.66,14,3,snout,true);
         for s in [-1.0f32,1.0] {
             let x=s*0.43;
-            self.dome(v(x,0.40,0.46),0.29,0.32,0.30,10,2,skin,true);
+            self.dome(v(x,0.40,0.46),0.29,0.32,0.30,8,2,skin,true);
             let eye_height=match mood {Mood::Happy=>0.235,Mood::Neutral=>0.205,Mood::Sad=>0.17};
             self.dome(v(x,0.39,0.69),0.197,eye_height,0.13,10,1,[246,245,211],false);
             self.dome(v(x-s*0.028,0.38,0.82),0.115,0.145,0.035,10,1,[219,153,54],false);
