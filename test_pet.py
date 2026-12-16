@@ -138,7 +138,8 @@ class PetTests(SimpleTestCase):
         self.assertIn("touch:self.touch_indicator.visible(time)",rust)
         self.assertIn("region(&mut self.spi,x0,y0,SIDE,SIDE,self.co5300,&pixels)",rust)
         self.assertIn("let live_overlay=Overlay{button:self.button_drawn,..overlay}",rust)
-        self.assertLess(rust.index("if down!=self.button_drawn"),rust.index("time.saturating_sub(last)<5"))
+        input_body=rust.split("pub fn input(&mut self) {",1)[1].split("fn apply_comfort",1)[0]
+        self.assertLess(input_body.index("if down!=self.button_drawn"),input_body.index("time.saturating_sub(last)<5)"))
 
     def test_clockwise_pulse_uses_direct_pixel_scale_sweep(self):
         rust=compile_flow(SAMPLE)
