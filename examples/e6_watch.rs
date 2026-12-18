@@ -327,25 +327,40 @@ fn main() -> ! {
     let mut last_key = false;
     let mut last_boot = false;
     let mut last_press_ms = 0u64;
+    let mut last_key_step = 0u64;
+    let mut last_boot_step = 0u64;
+    let mut editing = false;
 
     loop {
         if let Some(current) = rtc_read(&mut i2c) { t = current; }
+        let now_ms = ms();
         let key_now = key.is_low();
         let boot_now = boot.is_low();
-        if ms().saturating_sub(last_press_ms) >= 250 {
-            let new_time = if key_now && !last_key {
-                Some(Time { h: t.h, m: (t.m+1)%60 })
-            } else if boot_now && !last_boot {
-                Some(Time { h: (t.h+1)%24, m:t.m })
-            } else { None };
-            if let Some(change) = new_time {
-                if rtc_write(&mut i2c, change) { t = change; last_press_ms = ms(); }
-                else { println!("RTC time set failed"); }
-            }
+        // Tap once or hold to repeat. Defer display refresh until the
+        // user stops editing so 59 minute presses don't cost 59 x 17 s.
+        let minute_step = key_now && (!last_key || now_ms.saturating_sub(last_key_step)
+            >= if last_key_step == last_press_ms { 650 } else { 180 });
+        let hour_step = boot_now && (!last_boot || now_ms.saturating_sub(last_boot_step) >= 650);
+        if minute_step || hour_step {
+            let change = if minute_step {
+                Time { h: t.h, m: (t.m+1)%60 }
+            } else {
+                Time { h: (t.h+1)%24, m:t.m }
+            };
+            if rtc_write(&mut i2c, change) {
+                t = change;
+                last_press_ms = now_ms;
+                editing = true;
+                if minute_step { last_key_step = now_ms; }
+                if hour_step { last_boot_step = now_ms; }
+            } else { println!("RTC time set failed"); }
+        }
+        if !key_now && !boot_now && now_ms.saturating_sub(last_press_ms) > 2_000 {
+            editing = false;
         }
         last_key = key_now;
         last_boot = boot_now;
-        if last_displayed != Some(t) {
+        if last_displayed != Some(t) && (last_displayed.is_none() || !editing) {
             prior.copy_from_slice(frame);
             render_clock(frame, t);
             let old = if last_displayed.is_some() { Some(&*prior) } else { None };
