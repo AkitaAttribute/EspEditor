@@ -154,17 +154,15 @@ def wait_download_port(port, timeout=60):
     """Wait for the selected port, or a single newly appearing native ESP USB port."""
     from serial.tools import list_ports
     from backend import operation_progress as progress
-    progress.report("Enter download mode: hold BOOT while powering on with PWR/USB. Waiting for ESP USB.", "Connecting to ESP32")
+    progress.report("Waiting for native ESP USB. If off, tap PWR while holding BOOT; release PWR promptly.", "Connecting to ESP32")
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         ports = list(list_ports.comports())
         candidates = [p.device for p in ports if getattr(p, "vid", None) == ESPRESSIF_VID]
         if port in candidates:
             return port
-        if len(candidates) == 1:
+        if len(candidates) == 1 and not any(p.device == port for p in ports):
             return candidates[0]
-        if port and any(p.device == port for p in ports):
-            return port
         time.sleep(0.25)
     raise ValueError("Download port not found. Hold BOOT during power-on, refresh ports and retry.")
 
@@ -175,11 +173,19 @@ def flash_download(port, writer, timeout=60):
     from backend import operation_progress as progress
     deadline = time.monotonic() + timeout
     last_error = None
+    attempt = 0
     while time.monotonic() < deadline:
-        candidate = wait_download_port(port, timeout=max(0.25, deadline - time.monotonic()))
-        progress.report("Attempting ROM connection on " + candidate, "Connecting to ESP32")
         try:
-            return candidate, writer(candidate)
+            candidate = wait_download_port(port, timeout=max(0.25, deadline - time.monotonic()))
+        except ValueError as exc:
+            if last_error is not None:
+                raise DeviceError(str(exc) + "\\nLast connection error: " + str(last_error)) from exc
+            raise
+        reset = "usb-reset" if attempt % 2 == 0 else "no-reset"
+        attempt += 1
+        progress.report("Attempting ROM connection on " + candidate + " using " + reset, "Connecting to ESP32")
+        try:
+            return candidate, writer(candidate, reset)
         except DeviceError as exc:
             detail = str(exc)
             progress.report(detail)
@@ -193,7 +199,7 @@ def flash_download(port, writer, timeout=60):
             )):
                 raise
             last_error = exc
-            time.sleep(1)
+            time.sleep(0.15)
     raise DeviceError("Download connection retry window expired: " + str(last_error))
 
 

@@ -77,5 +77,25 @@ class NativeCompilerTests(SimpleTestCase):
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual([c[0] for c in order.mock_calls], ["resolve", "build", "wait", "command"])
         self.assertFalse(resolve.call_args.kwargs["verify"])
-        self.assertIn("no-reset", command.call_args.args[0])
+        self.assertIn("usb-reset", command.call_args.args[0])
         self.assertIn("COM9", command.call_args.args[0])
+
+    @patch("backend.device_detection.time.sleep")
+    @patch("backend.device_detection.wait_download_port", side_effect=["COM3", "COM9"])
+    def test_e6_reset_fallback(self, wait, sleep):
+        from backend.device_detection import flash_download
+        from espeditor import DeviceError
+        from unittest.mock import Mock, call
+        writer = Mock(side_effect=[DeviceError("Failed to connect to the device"), "flashed"])
+        self.assertEqual(flash_download("COM3", writer), ("COM9", "flashed"))
+        self.assertEqual(writer.call_args_list, [call("COM3", "usb-reset"), call("COM9", "no-reset")])
+
+    @patch("backend.device_detection.wait_download_port", return_value="COM3")
+    def test_e6_write_failure_not_retried(self, wait):
+        from backend.device_detection import flash_download
+        from espeditor import DeviceError
+        from unittest.mock import Mock
+        writer = Mock(side_effect=DeviceError("Writing flash: failed to connect"))
+        with self.assertRaises(DeviceError):
+            flash_download("COM3", writer)
+        writer.assert_called_once()

@@ -10,7 +10,7 @@ dual-controller EPD, ESP32-S3R8, AXP2101 and PCF85063 RTC.
    Rust mode, selects the 1.69-inch E6 hardware profile and leaves
    **Experimental E6 HOLD** **off**.
 3. Hold BOOT while powering on the E6 to enter ROM download mode. Do not click Detect ESP before flashing.
-4. Build and flash. Alternatively, select **Waveshare 1.69 E6 Rust Watch** in the flow editor firmware dropdown and click Flash selected firmware. The E6 path builds first and uses no-reset ROM communication. The existing Native builder copies
+4. Build and flash. Alternatively, select **Waveshare 1.69 E6 Rust Watch** in the flow editor firmware dropdown and click Flash selected firmware. The E6 path builds first and attempts native USB reset first and falls back to no-reset ROM synchronization. The existing Native builder copies
    `native_project/assets/waveshare_e6_scene.bin` into its Cargo build
    directory automatically.
 
@@ -93,3 +93,7 @@ cargo +esp build --release --features e6-experimental-hold
 ```
 
 Both modes use the existing EspEditor ESP-HAL 1.3.0 Xtensa toolchain.
+
+### Power and download mode
+
+The factory green LED blinks during display refresh, not ROM download. The factory application can turn off main power through the AXP2101. Start flashing before waking the board; if necessary hold BOOT and briefly press and release PWR when the connection stage starts. Release BOOT after power-on. Do not hold PWR continuously. USB reset can interrupt running firmware but cannot power on an ESP whose PMIC has switched off its supply.
