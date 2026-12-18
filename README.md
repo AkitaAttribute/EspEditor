@@ -104,6 +104,25 @@ On Windows the commands are unchanged: run `start.bat`, or run
 (`.native/`, `.firmware/`, `.backups/`, `.venv/`, `.update/`) stays at
 the repository root. Run all tests using `python manage.py test tests`.
 
+## Waveshare E6 six-color digital watch
+
+ESPeditor now includes a native Rust watch example for the
+**Waveshare ESP32-S3-ePaper-1.69-ER2-EN**. In Advanced tools →
+Source code editor, click **Load E6 watch**, choose the E6 board and
+Build & flash. This reuses the original Waveshare 400×400 image as a
+packed 80 kB firmware asset and draws an HH:MM clock into a small
+272×78 cutout, reading the PCF85063 RTC. KEY advances minutes and
+BOOT advances hours (set the time on a no-battery board after
+losing power). Only changed clock pixels are recomposed in RAM.
+
+Stock display refresh remains a full-screen operation (about 17 s).
+An optional **Experimental E6 HOLD** setting sends a per-pixel hold
+code for unchanged pixels; it is **not validated on the 1.69 E6**
+and does not install a faster waveform.
+
+See [E6 watch guide](examples/E6_WATCH.md) for implementation details,
+image origin, and setup instructions.
+
 ## Native Rust editor
 
 Open Native Rust editor from the main page. On Windows x64, run setup_rust.bat
