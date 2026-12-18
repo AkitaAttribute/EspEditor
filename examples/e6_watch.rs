@@ -5,6 +5,7 @@
 // Source asset: Waveshare's Image6color[80000] from 04_ePaper_Test/ImageData.cpp.
 // GPIO, dual-controller command sequence and AXP2101 power rails are derived
 // from the same Waveshare example (not from the 1.43-inch AMOLED firmware).
+// PCF85063 RTC at I2C address 0x51; KEY and BOOT set hours/minutes.
 // Stock 17-second refresh is the default; custom HOLD code is experimental.
 
 use esp_backtrace as _;
