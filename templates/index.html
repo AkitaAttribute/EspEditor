@@ -18,6 +18,7 @@ section{display:flex;flex-direction:column;min-width:0;min-height:0}
 #command{flex:1;min-width:100px}#status{margin-left:auto;color:#b5c1d0}#folder{overflow-wrap:anywhere}small{color:#aab4c1}
 @media(max-width:600px){main{grid-template-columns:120px 1fr}aside{padding:.3rem}header{padding:.4rem}}
 dialog{background:#232831;color:inherit;border:1px solid #4b5565;border-radius:8px;width:min(680px,95vw);max-height:90vh;overflow:auto}dialog::backdrop{background:#0009}dialog label{display:block;margin:.7rem 0}dialog p{line-height:1.45}dialog select,dialog input[type=file]{max-width:100%}dialog a{color:#9ac8ff}#flashlog{white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto;background:#101216;padding:.7rem}#firmware-desc{min-height:3rem}
+#board-profile{display:inline-block;max-width:min(320px,70vw);height:auto;vertical-align:middle}
 </style>
 </head>
 <body>
@@ -54,7 +55,7 @@ const csrf = () => document.cookie.split('; ').find(x=>x.startsWith('csrftoken='
 const log = text => { $('console').textContent += '\n'+String(text || '(no output)'); $('console').scrollTop=$('console').scrollHeight; };
 function controls(){
   for(const id of ['up','refresh','new','mkdir','save','run','execute','disconnect']) $(id).disabled=busy||!connected;
-  for(const id of ['connect','scan','port','board','detect-esp','remember-board','sample']) $(id).disabled=busy;
+  for(const id of ['connect','scan','port','board-profile','detect-esp','remember-board','sample']) $(id).disabled=busy;
   $('filename').disabled=busy; $('editor').readOnly=busy;
   for(const button of $('files').querySelectorAll('button')) button.disabled=busy||!connected;
   $('status').textContent=busy?'Working…':connected?'Connected: '+connected:'Not connected';
