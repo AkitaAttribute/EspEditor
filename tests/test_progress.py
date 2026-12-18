@@ -5,8 +5,8 @@ import uuid
 from unittest.mock import patch
 from django.test import SimpleTestCase, RequestFactory
 from django.http import JsonResponse
-import operation_progress as p
-from flow_compiler import SAMPLE
+from backend import operation_progress as p
+from backend.flow_compiler import SAMPLE
 
 
 class ProgressTests(SimpleTestCase):

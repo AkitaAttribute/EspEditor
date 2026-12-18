@@ -36,7 +36,7 @@ def recover(image):
             if len(raw) > MAX_JSON or hashlib.sha256(raw).hexdigest().encode("ascii") != match.group(1):
                 continue
             flow = json.loads(raw)
-            from flow_compiler import compile_flow
+            from backend.flow_compiler import compile_flow
             compile_flow(flow)
             result[match.group(1)] = {"offset": match.start(), "flow": flow}
         except (ValueError, TypeError, RecursionError):

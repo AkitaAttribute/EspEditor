@@ -9,10 +9,10 @@ from pathlib import Path
 from django.http import FileResponse, JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
-import firmware
-from flow_metadata import recover
+from backend import firmware
+from backend.flow_metadata import recover
 
-BASE = Path(__file__).resolve().parent / ".backups"
+BASE = Path(__file__).resolve().parent.parent / ".backups"
 ID = re.compile(r"^[0-9a-f]{32}$")
 
 

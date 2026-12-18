@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 from django.test import SimpleTestCase
-from native_compiler import SAMPLE, translate, CompileError
+from backend.native_compiler import SAMPLE, translate, CompileError
 
 
 class NativeCompilerTests(SimpleTestCase):
@@ -32,7 +32,7 @@ class NativeCompilerTests(SimpleTestCase):
         self.assertEqual(result.status_code, 200)
         self.assertIn("fn main()", result.json()["rust"])
 
-    @patch("native.build")
+    @patch("backend.native.build")
     @patch("espeditor.list_ports.comports", return_value=[SimpleNamespace(device="COM5")])
     def test_confirmation(self, ports, build):
         response = self.client.post("/api/native/operation/",
@@ -44,9 +44,9 @@ class NativeCompilerTests(SimpleTestCase):
     def test_native_page(self):
         self.assertContains(self.client.get("/native/"), "Build &amp; flash")
 
-    @patch("native.post_flash_serial",return_value="runtime")
-    @patch("native.command",return_value="flashed")
-    @patch("native.build",return_value=("firmware.elf","built"))
+    @patch("backend.native.post_flash_serial",return_value="runtime")
+    @patch("backend.native.command",return_value="flashed")
+    @patch("backend.native.build",return_value=("backend.firmware.elf","built"))
     @patch("espeditor.list_ports.comports",return_value=[SimpleNamespace(device="COM5")])
     def test_native_flash_diagnostics_option(self,ports,build,command,serial):
         for enabled in (False,True):

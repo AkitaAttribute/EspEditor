@@ -4,7 +4,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 
 from django.test import SimpleTestCase
-import native
+from backend import native
 import espeditor
 
 
@@ -13,25 +13,25 @@ class RustDetectionTests(SimpleTestCase):
         with TemporaryDirectory() as folder:
             exe = str(Path(folder) / "rustup.exe")
             environment = {"PATH": folder}
-            with patch("native.env", return_value=environment), \
-                 patch("native.shutil.which", return_value=exe) as which, \
-                 patch("native.subprocess.run", return_value=SimpleNamespace(
+            with patch("backend.native.env", return_value=environment), \
+                 patch("backend.native.shutil.which", return_value=exe) as which, \
+                 patch("backend.native.subprocess.run", return_value=SimpleNamespace(
                      returncode=0, stdout="rustc 1.100", stderr="")) as run:
                 self.assertEqual(native.command(["rustup", "run", "esp", "rustc", "--version"]), "rustc 1.100")
                 which.assert_called_once_with("rustup", path=folder)
                 self.assertEqual(run.call_args.args[0][0], str(Path(exe).resolve()))
                 self.assertEqual(run.call_args.kwargs["env"], environment)
 
-    @patch("native.msvc_tools.host_environment", return_value={})
-    @patch("native.command", return_value="installed")
+    @patch("backend.native.msvc_tools.host_environment", return_value={})
+    @patch("backend.native.command", return_value="installed")
     def test_existing_setup(self, command, host):
         result = native.status()
         self.assertTrue(result["ready"])
         self.assertEqual(result["missing"], [])
         self.assertEqual(command.call_count, 4)
 
-    @patch("native.msvc_tools.host_environment", return_value={})
-    @patch("native.command")
+    @patch("backend.native.msvc_tools.host_environment", return_value={})
+    @patch("backend.native.command")
     def test_missing_flasher_is_not_missing_rust(self, command, host):
         def check(args, **kwargs):
             if args[0] == "espflash":

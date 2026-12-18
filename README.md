@@ -89,7 +89,20 @@ binary (merged image at offset 0), as well as the original 1.43-inch demo.
 Both factory images are board-restricted when using the updated UI.
 Generic MicroPython firmware does not include a working Waveshare display driver.
 
-Tests: `python manage.py test test_device_detection`.
+Tests: `python manage.py test tests.test_device_detection`.
+
+## Repository layout
+
+Core application modules now live in `backend/`, browser-side device detection in
+`static/`, hardware-specific Rust implementations in `hardware/`, and the
+Django regression suite in `tests/`. The existing `templates/`, `examples/`,
+and `native_project/` directories remain in place. The root keeps only the
+launcher, Django entry points, setup scripts, dependency manifest and documentation.
+
+On Windows the commands are unchanged: run `start.bat`, or run
+`setup_rust.bat` to install the native toolchain. Existing runtime state
+(`.native/`, `.firmware/`, `.backups/`, `.venv/`, `.update/`) stays at
+the repository root. Run all tests using `python manage.py test tests`.
 
 ## Native Rust editor
 
@@ -112,7 +125,7 @@ remain separate.
 Rust builds use a pinned esp-hal template, no Python interpreter. The first
 build fetches crates and can take longer. Compiler output is returned when
 the command finishes. Run the native compiler unit tests with
-python manage.py test test_native. A successful host unit test does not verify
+python manage.py test tests.test_native. A successful host unit test does not verify
 hardware behavior.
 
 
@@ -146,7 +159,7 @@ Rust validation. Build and flash use the existing native Rust toolchain.
 Run setup_rust.bat once if needed, then Check Rust setup in the UI. Flash
 replaces firmware. Advanced Rust / Python-like and MicroPython / firmware
 recovery remain accessible in the header. Run all tests with
-python manage.py test tests test_firmware test_native test_flow.
+python manage.py test tests.
 
 
 ### Firmware and toolchain controls
@@ -215,7 +228,7 @@ would be replaced are backed up to .update/zip-backup-*.zip after confirmation.
 Unrelated local files and installed dependencies are untouched. Files absent
 from the latest repository remain as untracked files rather than being deleted.
 
-For older installations that cannot update yet, download git_tools.py from
+For older installations that cannot update yet, download backend/git_tools.py from
 the repository and run it with --root pointing to your ESPeditor folder and
 --bootstrap. It is a standalone Python script that installs Git and updates
 the application before you next launch start.bat.

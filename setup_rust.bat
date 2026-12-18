@@ -5,11 +5,11 @@ if not defined CARGO_HOME set "CARGO_HOME=%USERPROFILE%\.cargo"
 set "PATH=%CARGO_HOME%\bin;%CD%\.native\tools;%PATH%"
 if not exist ".native\tools" mkdir ".native\tools"
 if exist ".venv\Scripts\python.exe" goto msvc_venv
-py -3 msvc_tools.py
+py -3 -m backend.msvc_tools
 if errorlevel 1 goto failed
 goto msvc_done
 :msvc_venv
-".venv\Scripts\python.exe" msvc_tools.py
+".venv\Scripts\python.exe" -m backend.msvc_tools
 if errorlevel 1 goto failed
 :msvc_done
 where rustup >nul 2>&1

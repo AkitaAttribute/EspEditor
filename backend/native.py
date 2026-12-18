@@ -10,12 +10,12 @@ from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-from native_compiler import SAMPLE, translate
-import operation_progress as progress
-import msvc_tools
-import device_detection
+from backend.native_compiler import SAMPLE, translate
+from backend import operation_progress as progress
+from backend import msvc_tools
+from backend import device_detection
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT / ".native" / "project"
 TARGET = "xtensa-esp32s3-none-elf"
 

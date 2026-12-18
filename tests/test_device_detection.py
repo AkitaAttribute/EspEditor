@@ -7,8 +7,8 @@ from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase
 
-import device_detection as d
-from pet_flow import SAMPLE as PET_SAMPLE
+from backend import device_detection as d
+from backend.pet_flow import SAMPLE as PET_SAMPLE
 
 
 def port(device, description="USB Serial Device", vid=None):
@@ -31,8 +31,8 @@ class DiscoveryTests(SimpleTestCase):
         self.assertIsNone(ports[0]["chip"])
         self.assertFalse(ports[-1]["esp_candidate"])
 
-    @patch("device_detection.subprocess.run")
-    @patch("device_detection.registered", return_value={})
+    @patch("backend.device_detection.subprocess.run")
+    @patch("backend.device_detection.registered", return_value={})
     def test_rom_read_mac(self, registry, run):
         run.return_value = SimpleNamespace(returncode=0,
             stdout="esptool.py v4.9\nChip is ESP32-S3 (revision v0.2)\nMAC: AA:BB:CC:DD:EE:01\n",
@@ -45,13 +45,13 @@ class DiscoveryTests(SimpleTestCase):
         self.assertIn("read_mac", args)
         self.assertNotIn("write_flash", args)
 
-    @patch("device_detection.subprocess.run")
+    @patch("backend.device_detection.subprocess.run")
     def test_failed_probe_never_claims_a_chip(self, run):
         run.return_value = SimpleNamespace(returncode=2,
             stdout="Chip is ESP32-S3\nMAC: aa:bb:cc:dd:ee:01", stderr="Failed to connect")
         self.assertFalse(d.probe("COM9")["confirmed"])
 
-    @patch("device_detection.probe")
+    @patch("backend.device_detection.probe")
     def test_detects_generic_port_without_usb_identifiers(self, probe):
         probe.side_effect = lambda name: esp() if name == "COM8" else {"device":name,"confirmed":False,"error":"not an ESP"}
         found = d.detect([port("COM1", "Communications Port"),port("COM8", "Serial Device")])
@@ -66,14 +66,14 @@ class DiscoveryTests(SimpleTestCase):
                 self.assertEqual(json.loads(d.REGISTRY.read_text())["aa:bb:cc:dd:ee:01"],
                                  "waveshare-epaper-169-e6")
 
-    @patch("device_detection.probe", return_value=esp(board="waveshare-epaper-169-e6"))
+    @patch("backend.device_detection.probe", return_value=esp(board="waveshare-epaper-169-e6"))
     def test_auto_resolves_registered_board(self, probe):
         self.assertEqual(d.resolve_requested("auto", "COM8", verify=True)[0],
                          "waveshare-epaper-169-e6")
         with self.assertRaisesRegex(ValueError, "registered as"):
             d.resolve_requested("waveshare-amoled-143", "COM8", verify=True)
 
-    @patch("device_detection.probe", return_value={**esp(), "chip":"ESP32-C3"})
+    @patch("backend.device_detection.probe", return_value={**esp(), "chip":"ESP32-C3"})
     def test_rejects_wrong_chip(self, probe):
         with self.assertRaisesRegex(ValueError, "not ESP32-S3"):
             d.resolve_requested("auto", "COM8", verify=True)
@@ -81,7 +81,7 @@ class DiscoveryTests(SimpleTestCase):
 
 class DetectionApiTests(SimpleTestCase):
     @patch("espeditor.list_ports.comports", return_value=[port("COM8", vid=0x303A)])
-    @patch("device_detection.probe", return_value=esp())
+    @patch("backend.device_detection.probe", return_value=esp())
     def test_probe_api(self, probe, ports):
         r = self.client.post("/api/devices/detect/", {},
                              content_type="application/json")
@@ -90,7 +90,7 @@ class DetectionApiTests(SimpleTestCase):
         self.assertIsNone(r.json()["ports"][0]["profile"])
 
     @patch("espeditor.list_ports.comports", return_value=[port("COM8")])
-    @patch("device_detection.probe", return_value=esp())
+    @patch("backend.device_detection.probe", return_value=esp())
     def test_remember_api(self, probe, ports):
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(d, "REGISTRY", Path(folder) / "devices.json"):
@@ -100,7 +100,7 @@ class DetectionApiTests(SimpleTestCase):
                 self.assertEqual(r.status_code, 200)
                 self.assertEqual(d.registered()["aa:bb:cc:dd:ee:01"], "waveshare-epaper-169-e6")
 
-    @patch("native.build")
+    @patch("backend.native.build")
     def test_pet_flow_rejected_for_e6_before_build(self, build):
         r = self.client.post("/api/flow/operation/",
             {"action":"build","flow":PET_SAMPLE,"board":"waveshare-epaper-169-e6"},
@@ -110,8 +110,8 @@ class DetectionApiTests(SimpleTestCase):
         build.assert_not_called()
 
     @patch("espeditor.list_ports.comports", return_value=[port("COM8")])
-    @patch("device_detection.probe", return_value=esp(board="waveshare-epaper-169-e6"))
-    @patch("firmware.download")
+    @patch("backend.device_detection.probe", return_value=esp(board="waveshare-epaper-169-e6"))
+    @patch("backend.firmware.download")
     def test_wrong_factory_firmware_rejected(self, download, probe, ports):
         r = self.client.post("/api/firmware/operation/", {
             "action":"flash", "firmware":"waveshare-factory",

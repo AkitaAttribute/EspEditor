@@ -2,8 +2,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from django.test import SimpleTestCase
-import native
-import msvc_tools
+from backend import native
+from backend import msvc_tools
 import espeditor
 
 
@@ -25,8 +25,8 @@ class MsvcTests(SimpleTestCase):
             self.assertTrue(msvc_tools.ready(env))
             self.assertTrue(msvc_tools.ready({k.upper(): v for k, v in env.items()}))
 
-    @patch("native.msvc_tools.host_environment", side_effect=msvc_tools.MsvcError("missing SDK"))
-    @patch("native.command", return_value="installed")
+    @patch("backend.native.msvc_tools.host_environment", side_effect=msvc_tools.MsvcError("missing SDK"))
+    @patch("backend.native.command", return_value="installed")
     def test_missing_msvc_status(self, command, host):
         # Windows CI tests the actual Windows readiness branch.
         import os
@@ -37,15 +37,15 @@ class MsvcTests(SimpleTestCase):
         else:
             self.assertTrue(result["ready"])
 
-    @patch("native.msvc_tools.host_environment", side_effect=msvc_tools.MsvcError("missing SDK"))
-    @patch("native.subprocess.run")
+    @patch("backend.native.msvc_tools.host_environment", side_effect=msvc_tools.MsvcError("missing SDK"))
+    @patch("backend.native.subprocess.run")
     def test_build_fails_before_cargo_when_missing(self, run, host):
         with self.assertRaisesRegex(espeditor.DeviceError, "missing SDK"):
             native.command(["rustup", "run", "esp", "cargo", "build"])
         run.assert_not_called()
 
-    @patch("msvc_tools.host_environment", return_value={})
-    @patch("msvc_tools.urllib.request.urlopen")
+    @patch("backend.msvc_tools.host_environment", return_value={})
+    @patch("backend.msvc_tools.urllib.request.urlopen")
     def test_existing_install_skips_download(self, download, host):
         msvc_tools.install({})
         download.assert_not_called()
@@ -57,10 +57,10 @@ class MsvcTests(SimpleTestCase):
             exe = root / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
             exe.parent.mkdir(parents=True)
             exe.touch()
-            with patch("msvc_tools.shutil.which", return_value=None):
+            with patch("backend.msvc_tools.shutil.which", return_value=None):
                 self.assertEqual(msvc_tools.vswhere({"PROGRAMFILES(X86)": folder, "PATH": ""}), exe)
 
-    @patch("msvc_tools.installations", return_value=[])
+    @patch("backend.msvc_tools.installations", return_value=[])
     def test_fallback_discovers_installed_tools(self, installations):
         with TemporaryDirectory() as folder:
             root = Path(folder) / "Microsoft Visual Studio" / "2022" / "BuildTools"

@@ -4,9 +4,9 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 from django.test import SimpleTestCase
-from flow_compiler import SAMPLE, compile_flow
-from flow_metadata import encode, embed, recover
-import device_read
+from backend.flow_compiler import SAMPLE, compile_flow
+from backend.flow_metadata import encode, embed, recover
+from backend import device_read
 
 
 class DeviceReadTests(SimpleTestCase):
@@ -24,12 +24,12 @@ class DeviceReadTests(SimpleTestCase):
         self.assertEqual(len(recover(encode(SAMPLE) + encode(second))), 2)
 
     def test_backup_read_only(self):
-        with TemporaryDirectory() as directory, patch("device_read.BASE", Path(directory)):
+        with TemporaryDirectory() as directory, patch("backend.device_read.BASE", Path(directory)):
             def fake(args, timeout):
                 self.assertEqual(args[6:9], ["read_flash", "0", "ALL"])
                 Path(args[-1]).write_bytes(b"header" + encode(SAMPLE))
                 return "Read complete"
-            with patch("firmware.run_tool", side_effect=fake):
+            with patch("backend.firmware.run_tool", side_effect=fake):
                 result = device_read.backup("COM5", 460800)
                 self.assertEqual(result["flows"][0]["flow"], SAMPLE)
                 response = self.client.get("/api/read/backup/" + result["id"] + "/")

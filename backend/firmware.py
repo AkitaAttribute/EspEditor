@@ -5,13 +5,13 @@ import sys
 import tempfile
 import urllib.request
 from pathlib import Path
-import operation_progress as progress
-import device_detection
+from backend import operation_progress as progress
+from backend import device_detection
 
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
-BASE = Path(__file__).resolve().parent / ".firmware"
+BASE = Path(__file__).resolve().parent.parent / ".firmware"
 LIMIT = 32 * 1024 * 1024
 CATALOG = {
     "micropython": {

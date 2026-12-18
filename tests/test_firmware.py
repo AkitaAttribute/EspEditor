@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from django.test import SimpleTestCase
-import firmware
+from backend import firmware
 
 class FirmwareTests(SimpleTestCase):
     def test_catalog(self):
@@ -24,8 +24,8 @@ class FirmwareTests(SimpleTestCase):
                 firmware.validate_image(p)
 
     @patch("espeditor.list_ports.comports", return_value=[SimpleNamespace(device="COM5")])
-    @patch("firmware.download")
-    @patch("firmware.flash", return_value="verified")
+    @patch("backend.firmware.download")
+    @patch("backend.firmware.flash", return_value="verified")
     def test_flash_requires_confirmation(self, flash, download, ports):
         data = {"action":"flash", "firmware":"micropython", "port":"COM5", "erase":"yes"}
         self.assertEqual(self.client.post("/api/firmware/operation/", data).status_code, 400)
