@@ -338,8 +338,7 @@ fn main() -> ! {
         let boot_now = boot.is_low();
         // Tap once or hold to repeat. Defer display refresh until the
         // user stops editing so 59 minute presses don't cost 59 x 17 s.
-        let minute_step = key_now && (!last_key || now_ms.saturating_sub(last_key_step)
-            >= if last_key_step == last_press_ms { 650 } else { 180 });
+        let minute_step = key_now && (!last_key || now_ms.saturating_sub(last_key_step) >= 250);
         let hour_step = boot_now && (!last_boot || now_ms.saturating_sub(last_boot_step) >= 650);
         if minute_step || hour_step {
             let change = if minute_step {
