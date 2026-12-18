@@ -9,7 +9,7 @@ class FirmwareTests(SimpleTestCase):
     def test_catalog(self):
         response = self.client.get("/api/firmware/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.json()["firmwares"]), 3)
+        self.assertEqual(len(response.json()["firmwares"]), 4)
 
     def test_image_validation(self):
         with tempfile.TemporaryDirectory() as d:
