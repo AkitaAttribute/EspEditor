@@ -25,7 +25,7 @@ const H: usize = 400;
 const FRAME_BYTES: usize = W * H / 2;
 const BG: &[u8; FRAME_BYTES] = include_bytes!("../assets/waveshare_e6_scene.bin");
 const CLOCK_X: usize = 64;
-const CLOCK_Y: usize = 306;
+const CLOCK_Y: usize = 260;
 const CLOCK_W: usize = 272;
 const CLOCK_H: usize = 78;
 
@@ -298,12 +298,12 @@ fn render_clock(frame: &mut [u8; FRAME_BYTES], t: Time) {
     // blue=5, green=6. A white clock insert guarantees contrast.
     rect(frame, CLOCK_X, CLOCK_Y, CLOCK_W, CLOCK_H, 0);
     rect(frame, CLOCK_X+3, CLOCK_Y+3, CLOCK_W-6, CLOCK_H-6, 1);
-    digit(frame, 91, 318, t.h / 10);
-    digit(frame, 138, 318, t.h % 10);
-    rect(frame, 189, 332, 7, 7, 0);
-    rect(frame, 189, 353, 7, 7, 0);
-    digit(frame, 209, 318, t.m / 10);
-    digit(frame, 256, 318, t.m % 10);
+    digit(frame, 91, 272, t.h / 10);
+    digit(frame, 138, 272, t.h % 10);
+    rect(frame, 189, 286, 7, 7, 0);
+    rect(frame, 189, 307, 7, 7, 0);
+    digit(frame, 209, 272, t.m / 10);
+    digit(frame, 256, 272, t.m % 10);
 }
 
 #[esp_hal::main]
