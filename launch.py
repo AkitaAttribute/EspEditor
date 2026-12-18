@@ -54,7 +54,7 @@ def stop_server(server):
 
 def main():
     if os.name == "nt":
-        from git_tools import ensure_git, GitError
+        from backend.git_tools import ensure_git, GitError
         try:
             ensure_git(ROOT)
         except (GitError, OSError, ValueError) as exc:

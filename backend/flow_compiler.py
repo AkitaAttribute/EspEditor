@@ -2,8 +2,8 @@
 import ast
 import re
 from collections import defaultdict
-from native_compiler import HEADER, Compiler, CompileError, rust_string
-from pet_flow import PET_KINDS, CONFIG_KIND, CONFIG_DEFAULTS, migrate_flow, profile, rust_parts
+from backend.native_compiler import HEADER, Compiler, CompileError, rust_string
+from backend.pet_flow import PET_KINDS, CONFIG_KIND, CONFIG_DEFAULTS, migrate_flow, profile, rust_parts
 
 KINDS = {
     "start": ["next"], "set_variable": ["next"], "print": ["next"],

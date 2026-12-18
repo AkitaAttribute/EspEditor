@@ -10,7 +10,7 @@ from pathlib import Path
 
 import serial
 from serial.tools import list_ports
-import device_detection
+from backend import device_detection
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render
 from django.urls import path
@@ -150,7 +150,7 @@ def ports(request):
 
 @require_GET
 def device_picker_script(request):
-    return HttpResponse((BASE / "device_picker.js").read_text(encoding="utf-8"),
+    return HttpResponse((BASE / "static" / "device_picker.js").read_text(encoding="utf-8"),
                         content_type="text/javascript; charset=utf-8")
 
 
@@ -244,13 +244,13 @@ def operation(request):
         return JsonResponse({"error": str(exc)}, status=502)
 
 
-import firmware
-import native
-import flow
-import rust_setup
-import git_update
-import device_read
-import operation_progress
+from backend import firmware
+from backend import native
+from backend import flow
+from backend import rust_setup
+from backend import git_update
+from backend import device_read
+from backend import operation_progress
 
 urlpatterns = [path("", flow.index),
                path("api/update/info/", git_update.info),

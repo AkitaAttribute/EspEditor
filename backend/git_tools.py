@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 ORIGIN = "https://github.com/AkitaAttribute/EspEditor.git"
 RELEASE = "v2.56.1.windows.2"
 ASSETS = {

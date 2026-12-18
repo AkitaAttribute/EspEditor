@@ -7,12 +7,12 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from git_tools import find_git, ensure_git, adopt_zip, GitError
+from backend.git_tools import find_git, ensure_git, adopt_zip, GitError
 
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 INSTANCE = uuid.uuid4().hex
 RESTART_TOKEN = os.environ.get("ESPEDITOR_RESTART_TOKEN", "")
 RESTART_FILE = ROOT / ".update" / "restart.json"

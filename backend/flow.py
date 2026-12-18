@@ -4,12 +4,12 @@ from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
-from flow_compiler import compile_flow, SAMPLE, KINDS, DEFAULTS
-import native
-import device_detection
-import operation_progress as progress
-from flow_metadata import embed
-from pet_flow import SAMPLE as PET_SAMPLE, CONFIG_FIELDS, migrate_flow
+from backend.flow_compiler import compile_flow, SAMPLE, KINDS, DEFAULTS
+from backend import native
+from backend import device_detection
+from backend import operation_progress as progress
+from backend.flow_metadata import embed
+from backend.pet_flow import SAMPLE as PET_SAMPLE, CONFIG_FIELDS, migrate_flow
 
 
 @ensure_csrf_cookie
