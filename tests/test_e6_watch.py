@@ -90,8 +90,8 @@ class E6WatchTests(SimpleTestCase):
         self.assertIn("self.select(chip);\n                self.write_byte(value);\n                self.deselect();", source)
         self.assertIn("self.delay.delay_micros(1)", source)
 
-    def test_flow_watch_explicitly_disables_hold_experiment(self):
+    def test_flow_watch_explicitly_enables_hold_experiment(self):
         source = (ROOT / "templates" / "flow.html").read_text()
-        self.assertIn("example:'e6-watch',experimental_hold:false", source)
+        self.assertIn("example:'e6-watch',experimental_hold:true", source)
         watch = (ROOT / "examples" / "e6_watch.rs").read_text()
         self.assertIn("const HOLD_NIBBLE: u8 = 7;", watch)

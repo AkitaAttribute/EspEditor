@@ -107,3 +107,6 @@ Waveshare's Arduino EPD_1in69e.cpp uses DRF 12 00 for every image and documents 
 
 ### Hardware result: code 4 rejected
 The 1.69-inch panel displayed black in unchanged areas with code 4 and still ran the full refresh. The dropdown now explicitly disables HOLD. Neither candidate code is qualified for this panel. Restore the complete image using stock palette values before further waveform work.
+
+### Code 7 hardware trial
+The watch dropdown now explicitly requests the Cargo HOLD feature, and the Rust driver honors it. The initial frame remains stock; subsequent changed pixels use their normal palette values and unchanged pixels use 7. Code 4 is rejected. This tests the factory waveform only; no LUT changes or shortened refresh are claimed.
