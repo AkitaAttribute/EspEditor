@@ -11,7 +11,7 @@ from pathlib import Path
 import serial
 from serial.tools import list_ports
 import device_detection
-from django.http import JsonResponse
+from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render
 from django.urls import path
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -149,6 +149,12 @@ def ports(request):
 
 
 @require_GET
+def device_picker_script(request):
+    return HttpResponse((BASE / "device_picker.js").read_text(encoding="utf-8"),
+                        content_type="text/javascript; charset=utf-8")
+
+
+@require_GET
 def hardware_profiles(request):
     return JsonResponse({"profiles": [{"id": key, **profile}
                                      for key, profile in device_detection.PROFILES.items()]})
@@ -263,6 +269,7 @@ urlpatterns = [path("", flow.index),
                path("api/firmware/", firmware.catalog),
                path("api/firmware/operation/", firmware.operation),
                path("api/ports/", ports),
+               path("api/devices/picker.js", device_picker_script),
                path("api/devices/profiles/", hardware_profiles),
                path("api/devices/detect/", detect_devices),
                path("api/devices/remember/", remember_device),
