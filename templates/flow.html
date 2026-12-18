@@ -263,6 +263,7 @@ async function firmwareRequest(action){
  log(action==='download'?'Downloading firmware…':'Flashing firmware. Keep USB connected.');
  const d=await liveRequest('/api/firmware/operation/',form,true);
  if(!d)return;
+ if(!d)return;
  log(d.output);await loadFirmware();if(action==='flash')await scan();
 }
 $('firmware-choice').onchange=firmwareHint;
@@ -273,6 +274,7 @@ $('flash').onclick=()=>{
   if(!confirm('Flash the Waveshare 1.69 E6 watch? Hold BOOT while powering on to enter download mode. Do not click Detect ESP.'))return;
   $('board-profile').value='waveshare-epaper-169-e6';
   const d=await liveRequest('/api/native/operation/',{action:'flash',example:'e6-watch',board:'waveshare-epaper-169-e6',port:$('port').value,confirm:true,diagnostics:$('diagnostics').checked});
+  if(!d)return;
   log(d.output);await scan();
  });return;}
  const key=$('firmware-choice').value,item=firmwareItems.find(x=>x.id===key);
