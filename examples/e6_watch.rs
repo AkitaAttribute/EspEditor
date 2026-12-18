@@ -32,7 +32,7 @@ const CLOCK_H: usize = 78;
 // The 7.09-inch dual-chip S6 has documented per-pixel HOLD code 7.
 // Codes 4 and 7 are candidates; compatibility with this 1.69-inch panel
 // remains unverified. The corrected stock driver has been tested on hardware.
-const EXPERIMENTAL_HOLD: bool = cfg!(feature = "e6-experimental-hold");
+const EXPERIMENTAL_HOLD: bool = false;
 // Test code 7 only; code 4 blackened the background on this panel.
 const HOLD_NIBBLE: u8 = 7;
 const PARTIAL_BUDGET: u8 = 10;

@@ -273,7 +273,7 @@ $('flash').onclick=()=>{
  if($('firmware-choice').value==='e6-watch'){task(async()=>{
   if(!confirm('Flash the Waveshare 1.69 E6 watch? Automatic USB reset will be attempted. If powered off, hold BOOT and briefly tap PWR when the connection stage begins. Do not hold PWR or click Detect ESP.'))return;
   $('board-profile').value='waveshare-epaper-169-e6';
-  const d=await liveRequest('/api/native/operation/',{action:'flash',example:'e6-watch',experimental_hold:true,board:'waveshare-epaper-169-e6',port:$('port').value,confirm:true,diagnostics:$('diagnostics').checked});
+  const d=await liveRequest('/api/native/operation/',{action:'flash',example:'e6-watch',experimental_hold:false,board:'waveshare-epaper-169-e6',port:$('port').value,confirm:true,diagnostics:$('diagnostics').checked});
   if(!d)return;
   log(d.output);await scan();
  });return;}

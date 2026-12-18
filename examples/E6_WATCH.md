@@ -110,3 +110,6 @@ The 1.69-inch panel displayed black in unchanged areas with code 4 and still ran
 
 ### Code 7 hardware trial
 The watch dropdown now explicitly requests the Cargo HOLD feature, and the Rust driver honors it. The initial frame remains stock; subsequent changed pixels use their normal palette values and unchanged pixels use 7. Code 4 is rejected. This tests the factory waveform only; no LUT changes or shortened refresh are claimed.
+
+### Code 7 hardware result
+Code 7 produced dark blue on the unchanged background. Both code 4 and code 7 are rejected under the stock waveform. HOLD is disabled in firmware even if the feature is requested. Next step is controller-specific volatile LUT investigation, not another palette substitution.
