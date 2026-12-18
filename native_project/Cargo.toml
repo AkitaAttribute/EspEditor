@@ -16,6 +16,7 @@ nb = "1.1"
 [features]
 default = []
 pet-diagnostics = []
+e6-experimental-hold = []
 
 [profile.release]
 opt-level = 3
