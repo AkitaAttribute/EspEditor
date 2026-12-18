@@ -7,7 +7,7 @@ from pathlib import Path
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
-import native
+from backend import native
 
 ROOT = native.ROOT
 LOG = ROOT / ".native" / "setup.log"

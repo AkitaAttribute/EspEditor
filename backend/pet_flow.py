@@ -2,9 +2,9 @@
 import json
 from copy import deepcopy
 from pathlib import Path
-from native_compiler import CompileError
+from backend.native_compiler import CompileError
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 SAMPLE = json.loads((ROOT / "examples" / "virtual_pet.espflow.json").read_text(encoding="utf-8"))
 PET_KINDS = {"pet_time": ["next"], "pet_input": ["next"], "pet_render": ["next"]}
 CONFIG_KIND = "pet_config"
@@ -74,9 +74,9 @@ def profile(program, nodes):
     return c
 
 def rust_parts(c):
-    source = "\nmod pet_logic {\n" + (ROOT / "pet_logic.rs").read_text(encoding="utf-8") + "\n}\n"
-    source += "\nmod pet_head {\n" + (ROOT / "pet_head.rs").read_text(encoding="utf-8") + "\n}\n"
-    source += "\nmod pet_hardware {\n" + (ROOT / "pet_hardware.rs").read_text(encoding="utf-8") + "\n}\n"
+    source = "\nmod pet_logic {\n" + (ROOT / "hardware" / "pet_logic.rs").read_text(encoding="utf-8") + "\n}\n"
+    source += "\nmod pet_head {\n" + (ROOT / "hardware" / "pet_head.rs").read_text(encoding="utf-8") + "\n}\n"
+    source += "\nmod pet_hardware {\n" + (ROOT / "hardware" / "pet_hardware.rs").read_text(encoding="utf-8") + "\n}\n"
     fields = ", ".join(f"{k}: {c[k]}" for k in ("segments","segment_ms","blank_ms","blink_ms","rim_px","gap_px","rotation"))
     mode = c.get("face_mode", CONFIG_DEFAULTS["face_mode"])
     fields += ", face_3d: " + ("true" if mode != "classic" else "false")
