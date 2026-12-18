@@ -57,6 +57,40 @@ Tests mock serial communication and cover API routing, validation, CSRF and basi
 file operations. Physical device testing requires your ESP32.
 
 
+## Automatic ESP port detection and board profiles
+
+In the Flow editor, Native Rust editor, and MicroPython/firmware recovery page,
+**Refresh ports** passively ranks COM devices using USB VID/description hints.
+No port is opened during passive discovery. Use **Detect ESP** to actively probe
+serial ports with `esptool read_mac`: this reads the boot ROM's ESP chip family
+and unique MAC address without writing flash, but can reset running firmware.
+Generic `USB Serial Device` and otherwise unidentified COM ports are also
+probed, while obvious Bluetooth COM ports are skipped in the automatic scan.
+When exactly one ESP32-S3 is confirmed, its COM port is selected automatically.
+For multiple ESP boards, choose the intended port from the list.
+
+The ROM can confirm **ESP32-S3**, not which Waveshare display is attached.
+Choose **Board** and click **Remember board** once to associate the verified
+ESP MAC address with that model. The mapping is stored in ignored
+`.native/devices.json`, keyed by MAC rather than COM number, so a subsequent
+Detect ESP recognizes the board after Windows assigns another COM number.
+The **Auto** board choice resolves a previously remembered board when flashing;
+unknown boards remain generic until explicitly confirmed. Flash operations
+perform a fresh ROM check before selecting a board profile, and reject a
+previously registered MAC paired with a different manually selected model.
+
+Available profiles are generic ESP32-S3, Waveshare Touch AMOLED 1.43/1.43-B,
+and Waveshare ESP32-S3-ePaper-1.69-ER2-EN (400×400 E6 Spectra 6, no battery).
+The existing **virtual-pet renderer is AMOLED-only** and will not compile/flash
+under the E6 profile. E6 native Rust currently supports generic ESP32-S3 code,
+not the display, until an E6 driver and framebuffer/refresh path are built.
+The firmware catalog includes Waveshare's official E6 factory demo recovery
+binary (merged image at offset 0), as well as the original 1.43-inch demo.
+Both factory images are board-restricted when using the updated UI.
+Generic MicroPython firmware does not include a working Waveshare display driver.
+
+Tests: `python manage.py test test_device_detection`.
+
 ## Native Rust editor
 
 Open Native Rust editor from the main page. On Windows x64, run setup_rust.bat
