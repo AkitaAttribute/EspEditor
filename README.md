@@ -228,7 +228,7 @@ would be replaced are backed up to .update/zip-backup-*.zip after confirmation.
 Unrelated local files and installed dependencies are untouched. Files absent
 from the latest repository remain as untracked files rather than being deleted.
 
-For older installations that cannot update yet, download git_tools.py from
+For older installations that cannot update yet, download backend/git_tools.py from
 the repository and run it with --root pointing to your ESPeditor folder and
 --bootstrap. It is a standalone Python script that installs Git and updates
 the application before you next launch start.bat.
