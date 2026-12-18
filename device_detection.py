@@ -38,8 +38,8 @@ PROFILES = {
 # A bridge is only a candidate: CP210x/CH34x/FTDI can connect to other devices.
 ESPRESSIF_VID = 0x303A
 BRIDGE_VIDS = {0x10C4, 0x1A86, 0x0403}
-MAC_RE = re.compile(r"\\b(?:Base\\s+)?MAC(?:\\s+address)?\\s*:\\s*([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})\\b", re.I)
-CHIP_RE = re.compile(r"\\bChip is (ESP32(?:-[A-Z0-9]+)?)\\b", re.I)
+MAC_RE = re.compile(r"\b(?:Base\s+)?MAC(?:\s+address)?\s*:\s*([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})\b", re.I)
+CHIP_RE = re.compile(r"\bChip is (ESP32(?:-[A-Z0-9]+)?)\b", re.I)
 
 
 def registered():
@@ -67,7 +67,7 @@ def remember(mac, profile):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump(data, stream, indent=2, sort_keys=True)
-            stream.write("\\n")
+            stream.write("\n")
         os.replace(temporary, REGISTRY)
     finally:
         Path(temporary).unlink(missing_ok=True)
@@ -106,7 +106,7 @@ def probe(port, timeout=12):
                              errors="replace", timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"device": port, "confirmed": False, "error": str(exc)[:250]}
-    output = (run.stdout or "") + "\\n" + (run.stderr or "")
+    output = (run.stdout or "") + "\n" + (run.stderr or "")
     chip = CHIP_RE.search(output)
     mac = MAC_RE.search(output)
     if run.returncode or not chip or not mac:
