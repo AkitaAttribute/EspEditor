@@ -146,8 +146,8 @@ impl E6 {
         self.select(chips);
         let mut value = 0;
         for _ in 0..8 {
-            self.clk.set_high();
             value = (value << 1) | u8::from(self.io.is_high());
+            self.clk.set_high();
             self.clk.set_low();
         }
         self.deselect();
@@ -215,8 +215,9 @@ impl E6 {
         Ok(())
     }
     fn write_plane(&mut self, chip: u8, frame: &[u8; FRAME_BYTES], prev: Option<&[u8; FRAME_BYTES]>) {
-        // Waveshare interleaves dual controllers: chip 0 drives the even
-        // columns, chip 1 the odd columns (not contiguous left/right halves).
+        // The vendor splits each pair of packed image bytes into two planes:
+        // chip 0 receives low nibbles, chip 1 receives high nibbles.
+        // This is interleaved, not a 200-column contiguous left/right split.
         self.cmd(chip, 0x00, if chip == 1 { &[0x13, 0xe9] } else { &[0x17, 0xe9] });
         self.cmd(chip, 0x10, &[]);
         self.delay.delay_millis(10);
