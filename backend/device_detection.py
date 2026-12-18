@@ -158,13 +158,43 @@ def wait_download_port(port, timeout=60):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         ports = list(list_ports.comports())
-        if port and any(p.device == port for p in ports):
-            return port
         candidates = [p.device for p in ports if getattr(p, "vid", None) == ESPRESSIF_VID]
+        if port in candidates:
+            return port
         if len(candidates) == 1:
             return candidates[0]
+        if port and any(p.device == port for p in ports):
+            return port
         time.sleep(0.25)
     raise ValueError("Download port not found. Hold BOOT during power-on, refresh ports and retry.")
+
+
+def flash_download(port, writer, timeout=60):
+    """Retry known pre-write connection failures, not interrupted writes."""
+    from espeditor import DeviceError
+    from backend import operation_progress as progress
+    deadline = time.monotonic() + timeout
+    last_error = None
+    while time.monotonic() < deadline:
+        candidate = wait_download_port(port, timeout=max(0.25, deadline - time.monotonic()))
+        progress.report("Attempting ROM connection on " + candidate, "Connecting to ESP32")
+        try:
+            return candidate, writer(candidate)
+        except DeviceError as exc:
+            detail = str(exc)
+            progress.report(detail)
+            lower = detail.lower()
+            if not any(marker in lower for marker in (
+                "failed to connect", "connection failed", "no serial data received",
+                "failed to open serial port", "could not open port", "failed to open port",
+                "failed to establish connection", "wrong boot mode", "no sync reply"
+            )) or any(marker in lower for marker in (
+                "writing at", "writing flash", "erasing", "verification failed", "flash write"
+            )):
+                raise
+            last_error = exc
+            time.sleep(1)
+    raise DeviceError("Download connection retry window expired: " + str(last_error))
 
 
 def resolve_requested(requested, port=None, verify=False, manual=False):

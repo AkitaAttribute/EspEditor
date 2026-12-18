@@ -75,7 +75,7 @@ class NativeCompilerTests(SimpleTestCase):
         r = self.client.post("/api/native/operation/", {"action":"flash", "example":"e6-watch",
             "port":"COM3", "confirm":True}, content_type="application/json")
         self.assertEqual(r.status_code, 200, r.content)
-        self.assertEqual([c[0] for c in order.mock_calls], ["resolve", "build", "wait", "resolve", "command"])
-        self.assertTrue(resolve.call_args.kwargs["manual"])
+        self.assertEqual([c[0] for c in order.mock_calls], ["resolve", "build", "wait", "command"])
+        self.assertFalse(resolve.call_args.kwargs["verify"])
         self.assertIn("no-reset", command.call_args.args[0])
         self.assertIn("COM9", command.call_args.args[0])

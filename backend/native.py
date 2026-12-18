@@ -264,11 +264,14 @@ def operation(request):
             if action == "flash":
                 manual = data.get("board") == "waveshare-epaper-169-e6"
                 if manual:
-                    port = device_detection.wait_download_port(port)
-                    device_detection.resolve_requested(data["board"], port=port, verify=True, manual=True)
-                progress.report("Opening serial port " + port + ". Keep USB connected.", "Connecting to ESP32")
-                output += "\n" + command(["espflash", "flash", "--chip", "esp32s3",
-                                          "--port", port, *(["--before", "no-reset"] if manual else []), str(artifact)], cwd=PROJECT, timeout=240)
+                    port, flashed = device_detection.flash_download(port, lambda candidate: command(
+                        ["espflash", "flash", "--chip", "esp32s3", "--port", candidate,
+                         "--before", "no-reset", str(artifact)], cwd=PROJECT, timeout=240))
+                    output += "\n" + flashed
+                else:
+                    progress.report("Opening serial port " + port + ". Keep USB connected.", "Connecting to ESP32")
+                    output += "\n" + command(["espflash", "flash", "--chip", "esp32s3",
+                                              "--port", port, str(artifact)], cwd=PROJECT, timeout=240)
                 if diagnostics:
                     output += post_flash_serial(port)
                 else:
