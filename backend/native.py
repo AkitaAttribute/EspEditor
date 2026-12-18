@@ -222,7 +222,7 @@ def operation(request):
         if action not in ("translate", "build", "flash"):
             raise ValueError("Unknown native action.")
         diagnostics = diagnostics_option(data)
-        e6_hold = data.get("experimental_hold", False)
+        e6_hold = data.get("experimental_hold", data.get("example") == "e6-watch")
         if type(e6_hold) is not bool:
             raise ValueError("Experimental HOLD must be a boolean.")
         mode = data.get("mode", "friendly")

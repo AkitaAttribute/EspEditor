@@ -6,7 +6,7 @@
 // GPIO, dual-controller command sequence and AXP2101 power rails are derived
 // from the same Waveshare example (not from the 1.43-inch AMOLED firmware).
 // PCF85063 RTC at I2C address 0x51; KEY and BOOT set hours/minutes.
-// Stock 17-second refresh is the default; custom HOLD code is experimental.
+// First frame uses stock refresh; subsequent frames can use experimental HOLD.
 
 use esp_backtrace as _;
 use esp_hal::{
@@ -24,8 +24,8 @@ const W: usize = 400;
 const H: usize = 400;
 const FRAME_BYTES: usize = W * H / 2;
 const BG: &[u8; FRAME_BYTES] = include_bytes!("../assets/waveshare_e6_scene.bin");
-const CLOCK_X: usize = 64;
-const CLOCK_Y: usize = 260;
+const CLOCK_X: usize = (W - CLOCK_W) / 2;
+const CLOCK_Y: usize = (H - CLOCK_H) / 2;
 const CLOCK_W: usize = 272;
 const CLOCK_H: usize = 78;
 
@@ -298,12 +298,12 @@ fn render_clock(frame: &mut [u8; FRAME_BYTES], t: Time) {
     // blue=5, green=6. A white clock insert guarantees contrast.
     rect(frame, CLOCK_X, CLOCK_Y, CLOCK_W, CLOCK_H, 0);
     rect(frame, CLOCK_X+3, CLOCK_Y+3, CLOCK_W-6, CLOCK_H-6, 1);
-    digit(frame, 91, 272, t.h / 10);
-    digit(frame, 138, 272, t.h % 10);
-    rect(frame, 189, 286, 7, 7, 0);
-    rect(frame, 189, 307, 7, 7, 0);
-    digit(frame, 209, 272, t.m / 10);
-    digit(frame, 256, 272, t.m % 10);
+    digit(frame, CLOCK_X+27, CLOCK_Y+12, t.h / 10);
+    digit(frame, CLOCK_X+74, CLOCK_Y+12, t.h % 10);
+    rect(frame, CLOCK_X+125, CLOCK_Y+26, 7, 7, 0);
+    rect(frame, CLOCK_X+125, CLOCK_Y+47, 7, 7, 0);
+    digit(frame, CLOCK_X+145, CLOCK_Y+12, t.m / 10);
+    digit(frame, CLOCK_X+192, CLOCK_Y+12, t.m % 10);
 }
 
 #[esp_hal::main]

@@ -15,7 +15,7 @@ dual-controller EPD, ESP32-S3R8, AXP2101 and PCF85063 RTC.
    directory automatically.
 
 The display should show the original Waveshare 400 × 400 six-color image,
-with a contrasting digital HH:MM panel near the bottom. The E6 needs
+with a contrasting digital HH:MM panel centered on the circular display. The E6 needs
 approximately 17 seconds for a normal full refresh.
 
 ## Background image provenance
@@ -51,20 +51,19 @@ redraws only if HH:MM has changed. It does not update every 250 ms.
 
 ## Refresh modes
 
-**Stock (default):** uses Waveshare's dual-chip initialization,
+**Stock (first frame; default in the Advanced editor):** uses Waveshare's dual-chip initialization,
 power-on / refresh / power-off sequence and 80 kB native image encoding.
 The software updates only the 272 × 78 clock insert in memory, but
 **the panel receives and refreshes the full frame**. The full refresh is
 not shorter just because most pixels in RAM are unchanged.
 
-**Experimental E6 HOLD (opt-in):** the 7.09-inch dual-chip Spectra 6
+**Experimental E6 HOLD (enabled for the firmware dropdown):** the 7.09-inch dual-chip Spectra 6
 research reports that palette code 7 is a per-pixel HOLD code. This
 feature substitutes HOLD only for *unchanged* pixels in each subsequent
 frame; changed pixels keep their true six-color values. The mode is not
 proven on Waveshare's 1.69-inch E6 and **does not replace its stock
 17-second waveforms with a faster custom LUT**. It may not hold the
-unchanged background correctly. It must be manually enabled in the Native
-editor, and the default stays off.
+unchanged background correctly. The firmware dropdown enables it automatically; the Advanced editor retains its explicit toggle. The first frame always uses real palette values.
 
 Published research to adapt and measure before any faster-LUT claim:
 
