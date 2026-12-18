@@ -28,6 +28,13 @@ CATALOG = {
         "source": "https://micropython.org/download/ESP32_GENERIC_S3/",
         "erase": True,
     },
+    "waveshare-epaper-169-e6-factory": {
+        "name": "Waveshare 1.69 E6 e-paper factory demo",
+        "description": "Official XiaoZhi AI voice/display demo for ESP32-S3-ePaper-1.69-ER2 and ER2-EN. Not MicroPython.",
+        "url": "https://raw.githubusercontent.com/waveshareteam/ESP32-S3-ePaper-1.69-ER2/d4b22e44d9eabe4c4291299a399ba8fdb9410d6b/firmware/ESP32-S3-ePaper-1.69-ER2_FactoryOnly_20261118.bin",
+        "source": "https://github.com/waveshareteam/ESP32-S3-ePaper-1.69-ER2/tree/d4b22e44d9eabe4c4291299a399ba8fdb9410d6b/firmware",
+        "erase": True,
+    },
     "waveshare-factory": {
         "name": "Waveshare 1.43 / 1.43-B factory demo",
         "description": "Original display and touch demo. Only for standard 1.43 / 1.43-B, NOT 1.43C. Not MicroPython.",
@@ -160,6 +167,8 @@ def operation(request):
             if key == "waveshare-factory" and selected != "waveshare-amoled-143":
                 raise ValueError("The 1.43 AMOLED factory image cannot be flashed to the E6 "
                                  "or an unregistered board. Confirm the correct 1.43 board first.")
+            if key == "waveshare-epaper-169-e6-factory" and selected != "waveshare-epaper-169-e6":
+                raise ValueError("The 1.69 E6 factory image requires a selected or remembered E6 board.")
         if key in CATALOG:
             if key == "waveshare-factory" and data.get("model") != "1.43":
                 raise ValueError("Confirm the standard 1.43 / 1.43-B model, not 1.43C.")
