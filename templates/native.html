@@ -5,21 +5,23 @@
 header,.bar{background:#232831;padding:.8rem;display:flex;gap:.55rem;align-items:center;flex-wrap:wrap;border-bottom:1px solid #39404b}a{color:#a4c8ff}button,select{font:inherit;background:#303744;color:inherit;border:1px solid #4b5565;border-radius:5px;padding:.45rem .65rem;cursor:pointer}button:disabled{opacity:.5;cursor:default}main{display:grid;grid-template-columns:1fr 1fr;flex:1;min-height:360px}section{display:flex;flex-direction:column;min-width:0;border-right:1px solid #39404b}textarea{flex:1;min-height:310px;background:#16191e;color:#f0f3f7;border:0;padding:1rem;font:15px/1.5 Consolas,monospace;tab-size:4;resize:vertical}pre{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;background:#101216;padding:1rem;margin:0;min-height:110px;max-height:35vh}details{padding:.6rem 1rem;background:#1c2027}#state{margin-left:auto}small{color:#aab4c1}@media(max-width:800px){main{grid-template-columns:1fr}textarea{min-height:250px}}
 </style></head><body>
 <header><b>ESPeditor Native</b><a href="/">Flow editor</a><a href="/micropython/">MicroPython / firmware recovery</a><span id="state">Checking toolchain</span></header>
-<div class="bar"><label>Port <select id="port"></select></label><button id="ports">Refresh ports</button><button id="check">Check toolchain</button><button id="translate">Generate Rust</button><button id="build">Build</button><label title="Enable built-in firmware debug logging and post-flash serial capture"><input type="checkbox" id="diagnostics"> Firmware diagnostics</label><button id="flash">Build &amp; flash</button><button id="serial">Read serial (2s)</button></div>
+<div class="bar"><label>Port <select id="port"></select></label><button id="ports">Refresh ports</button><button id="detect-esp" title="Probe USB/serial ports; may restart running ESP firmware">Detect ESP</button><label>Board <select id="board"></select></label><button id="remember-board" title="Remember a confirmed model by ESP MAC address">Remember board</button><small id="device-status" aria-live="polite"></small><button id="check">Check toolchain</button><button id="translate">Generate Rust</button><button id="build">Build</button><label title="Enable built-in firmware debug logging and post-flash serial capture"><input type="checkbox" id="diagnostics"> Firmware diagnostics</label><button id="flash">Build &amp; flash</button><button id="serial">Read serial (2s)</button></div>
 <details open><summary>Getting started</summary>
 <p>First-time native setup: double-click <code>setup_rust.bat</code> in the repository, then check the toolchain. No MicroPython firmware is required. Write friendly code on the left, generate Rust, or build and flash directly. To edit the generated Rust manually, enable Advanced Rust mode.</p>
 <small>Supported: signed 32-bit wrapping integers, booleans, strings, assignments, arithmetic (+ - *), bitwise operations, comparisons, if/else, while, for range, print and sleep_ms. New variables inside blocks are local. No Python imports, functions, lists, or display drivers in this first version. Native Rust mode supports full Rust within the supplied bare-metal Cargo project.</small></details>
 <main><section><div class="bar"><b>Friendly code</b><button id="example">Load example</button><button id="save">Save source</button></div><textarea id="source" spellcheck="false" aria-label="Python-like source"></textarea></section>
 <section><div class="bar"><b>Generated Rust</b><label><input id="advanced" type="checkbox"> Advanced Rust mode</label><button id="copy">Copy Rust</button></div><textarea id="rust" spellcheck="false" readonly aria-label="Generated Rust"></textarea></section></main>
 <div class="bar"><b>Build and serial output</b><span id="operation-detail" aria-live="polite"></span><button id="clear">Clear</button></div><pre id="output" aria-live="polite"></pre>
+<script src="/api/devices/picker.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const csrf=()=>document.cookie.split('; ').find(x=>x.startsWith('csrftoken='))?.split('=')[1];
 let sample='',busy=false,ready=false,generatedFor=null;
+const picker=ESPDevicePicker.create($('port'),$('board'),$('device-status'));
 function log(s){$('output').textContent=String(s||'(no output)');$('output').scrollTop=$('output').scrollHeight;}
 function controls(){
   for(const b of document.querySelectorAll('button'))b.disabled=busy;
-  for(const id of ['port','advanced'])$(id).disabled=busy;
+  for(const id of ['port','board','advanced'])$(id).disabled=busy;
   $('translate').disabled=busy||$('advanced').checked;
   $('build').disabled=busy||!ready;$('flash').disabled=busy||!ready||!$('port').value;
   $('source').readOnly=busy||$('advanced').checked;$('rust').readOnly=busy||!$('advanced').checked;
@@ -72,19 +74,22 @@ async function liveRequest(url,body,form=false){
 
 async function task(fn){if(busy)return;busy=true;controls();try{await fn();}catch(e){log('Error: '+e.message);}finally{busy=false;controls();}}
 async function request(url,body){const r=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||r.statusText);return d;}
-async function ports(){const d=await request('/api/ports/'),old=$('port').value;$('port').replaceChildren();for(const p of d.ports){const o=document.createElement('option');o.value=p.device;o.textContent=p.device+' — '+p.description;$('port').append(o);}if(d.ports.some(p=>p.device===old))$('port').value=old;else if(d.ports.some(p=>p.device==='COM5'))$('port').value='COM5';}
+async function ports(){await picker.refresh();}
 async function check(){const d=await request('/api/native/info/');sample=d.sample;ready=d.ready;log(d.output);if(!$('source').value)$('source').value=localStorage.getItem('espeditor-native-source')??sample;}
 async function run(action){
   const advanced=$('advanced').checked, text=$(advanced?'rust':'source').value;
   if(action==='flash'&&!confirm('Replace the current device firmware on '+$('port').value+'? Back up device files first.'))return;
   log(action==='translate'?'Translating…':'Compiling native firmware…');
-  const payload={action,mode:advanced?'rust':'friendly',text,port:$('port').value,confirm:action==='flash',diagnostics:$('diagnostics').checked};
+  const payload={action,mode:advanced?'rust':'friendly',text,port:$('port').value,board:$('board').value,confirm:action==='flash',diagnostics:$('diagnostics').checked};
   const d=['build','flash'].includes(action)?await liveRequest('/api/native/operation/',payload):await request('/api/native/operation/',payload);if(!d)return;
   $('rust').value=d.rust;if(!advanced)generatedFor=$('source').value;
   log(d.output||'Rust generated successfully.');
   if(action==='flash')await ports();
 }
-$('ports').onclick=()=>task(ports);$('port').onchange=controls;$('check').onclick=()=>task(check);
+$('ports').onclick=()=>task(ports);
+$('detect-esp').onclick=()=>task(async()=>{const devices=await picker.detect();log(devices.length?devices.map(x=>x.device+' '+x.chip+' '+x.mac+(x.profile?' ('+x.profile+')':'')).join('\n'):'No ESP ROM response detected. Try BOOT/RESET and scan again.');});
+$('remember-board').onclick=()=>task(async()=>{const found=await picker.remember();log('Remembered '+found.mac+' as '+found.profile);});
+$('port').onchange=controls;$('check').onclick=()=>task(check);
 for(const id of ['translate','build','flash'])$(id).onclick=()=>task(()=>run(id));
 $('advanced').onchange=()=>{if($('advanced').checked&&generatedFor!==$('source').value){$('advanced').checked=false;log('Generate Rust from the current friendly source first.');}controls();};
 $('example').onclick=()=>{if(confirm('Replace friendly source with the example?')){$('advanced').checked=false;$('source').value=sample;controls();}};
@@ -94,5 +99,5 @@ $('serial').onclick=()=>task(async()=>{const d=await request('/api/device/',{act
 $('clear').onclick=()=>log('');
 $('source').oninput=()=>{localStorage.setItem('espeditor-native-source',$('source').value);};
 for(const id of ['source','rust'])$(id).onkeydown=e=>{if(e.key==='Tab'&&!e.target.readOnly){e.preventDefault();e.target.setRangeText('    ',e.target.selectionStart,e.target.selectionEnd,'end');e.target.dispatchEvent(new Event('input'));}};
-task(async()=>{await ports();await check();await run('translate');});
+task(async()=>{await picker.init();await check();await run('translate');});
 </script></body></html>

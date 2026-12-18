@@ -21,7 +21,7 @@ dialog{background:#232831;color:inherit;border:1px solid #4b5565;border-radius:8
 </style>
 </head>
 <body>
-<header><strong>ESPeditor</strong><a href="/" style="color:#a4c8ff">Flow editor</a><a href="/native/" style="color:#a4c8ff">Native Rust editor</a><select id="port" aria-label="Serial port"></select><button id="scan">Refresh ports</button><button id="connect">Connect</button><button id="disconnect">Disconnect</button><button id="firmware">Firmware</button><span id="status">Not connected</span></header>
+<header><strong>ESPeditor</strong><a href="/" style="color:#a4c8ff">Flow editor</a><a href="/native/" style="color:#a4c8ff">Native Rust editor</a><select id="port" aria-label="Serial port"></select><button id="scan">Refresh ports</button><button id="detect-esp" title="Probe serial ports; running firmware may restart">Detect ESP</button><label>Board <select id="board" aria-label="Hardware profile"></select></label><button id="remember-board">Remember board</button><small id="device-status" aria-live="polite"></small><button id="connect">Connect</button><button id="disconnect">Disconnect</button><button id="firmware">Firmware</button><span id="status">Not connected</span></header>
 <main>
 <aside><div class="bar" style="padding:0;background:none;border:0"><b>Device files</b></div>
 <p id="folder">/</p><button id="up">Parent folder</button><button id="refresh">Refresh files</button><button id="new">New file</button><button id="mkdir">New folder</button><div id="files"></div></aside>
@@ -45,14 +45,16 @@ dialog{background:#232831;color:inherit;border:1px solid #4b5565;border-radius:8
 <div class="bar"><button id="fw-download">Download</button><button id="fw-flash">Flash firmware</button><button id="fw-close">Close</button></div>
 <pre id="flashlog" aria-live="polite"></pre>
 </dialog>
+<script src="/api/devices/picker.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+const picker=ESPDevicePicker.create($("port"),$("board"),$("device-status"));
 let connected = null, folder = '/', dirty = false, busy = false;
 const csrf = () => document.cookie.split('; ').find(x=>x.startsWith('csrftoken='))?.split('=')[1];
 const log = text => { $('console').textContent += '\n'+String(text || '(no output)'); $('console').scrollTop=$('console').scrollHeight; };
 function controls(){
   for(const id of ['up','refresh','new','mkdir','save','run','execute','disconnect']) $(id).disabled=busy||!connected;
-  for(const id of ['connect','scan','port','sample']) $(id).disabled=busy;
+  for(const id of ['connect','scan','port','board','detect-esp','remember-board','sample']) $(id).disabled=busy;
   $('filename').disabled=busy; $('editor').readOnly=busy;
   for(const button of $('files').querySelectorAll('button')) button.disabled=busy||!connected;
   $('status').textContent=busy?'Working…':connected?'Connected: '+connected:'Not connected';
@@ -64,15 +66,7 @@ async function api(action, args={}, port=connected){
   const data=await response.json(); if(!response.ok)throw Error(data.error||response.statusText);return data;
 }
 async function task(fn){if(busy)return;busy=true;controls();try{await fn();}catch(e){log('Error: '+e.message);}finally{busy=false;controls();}}
-async function scan(){
-  const response=await fetch('/api/ports/');if(!response.ok)throw Error('Port scan failed');
-  const data=await response.json(), old=$('port').value;
-  $('port').replaceChildren();
-  for(const p of data.ports){const option=document.createElement('option');option.value=p.device;option.textContent=p.device+' — '+p.description;$('port').append(option);}
-  if(data.ports.some(p=>p.device===old))$('port').value=old;
-  else if(data.ports.some(p=>p.device==='COM5'))$('port').value='COM5';
-  if(!data.ports.length)log('No serial ports found.');
-}
+async function scan(){await picker.refresh();}
 const join=(dir,name)=>(dir==='/'?'':dir)+'/'+name;
 function show(files,dir){
   folder=dir;$('folder').textContent=folder;$('files').replaceChildren();
@@ -90,6 +84,8 @@ function show(files,dir){
 }
 async function browse(dir){show((await api('list',{path:dir})).files,dir);}
 $('scan').onclick=()=>task(scan);
+$('detect-esp').onclick=()=>task(async()=>{const found=await picker.detect();log(found.length?found.map(x=>x.device+' '+x.chip+' / '+x.mac).join('\n'):'No ESP chip confirmed. Try BOOT/RESET and detect again.');});
+$('remember-board').onclick=()=>task(async()=>{const found=await picker.remember();log('Remembered '+found.mac+' as '+found.profile);});
 $('connect').onclick=()=>task(async()=>{
   if(!discard())return;
   const port=$('port').value;if(!port)throw Error('Select a port.');
@@ -160,7 +156,7 @@ async function firmwareAction(action){
     connected=null;$('files').replaceChildren();$('editor').value='';mark(false);
   }
   const form=new FormData();
-  for(const [k,v] of Object.entries({action,firmware:key,port,baud:$('fw-baud').value,erase:$('fw-erase').checked?'yes':'no',model:$('fw-model').checked?'1.43':'',address:$('fw-address').value,confirm:action==='flash'?'yes':''}))form.append(k,v);
+  for(const [k,v] of Object.entries({action,firmware:key,port,board:$('board').value,baud:$('fw-baud').value,erase:$('fw-erase').checked?'yes':'no',model:$('fw-model').checked?'1.43':'',address:$('fw-address').value,confirm:action==='flash'?'yes':''}))form.append(k,v);
   if(key==='custom'&&$('fw-file').files[0])form.append('image',$('fw-file').files[0]);
   busy=true;controls();$('firmware').disabled=true;
   const fields=[...dlg.querySelectorAll('button,input,select')];fields.forEach(x=>x.disabled=true);
@@ -177,6 +173,6 @@ async function firmwareAction(action){
 }
 $('fw-download').onclick=()=>firmwareAction('download');
 $('fw-flash').onclick=()=>firmwareAction('flash');
-controls();task(scan);
+controls();task(()=>picker.init());
 </script>
 </body></html>

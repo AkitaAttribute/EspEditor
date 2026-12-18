@@ -9,7 +9,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
-      - run: python manage.py test tests test_firmware test_native test_flow test_setup test_update test_device_read test_pet test_rust_detection test_progress test_msvc
+      - run: node --check device_picker.js
+      - run: python manage.py test tests test_firmware test_native test_flow test_setup test_update test_device_read test_pet test_rust_detection test_progress test_msvc test_device_detection
 
   native-build:
     runs-on: ubuntu-latest

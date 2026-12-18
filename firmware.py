@@ -6,6 +6,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 import operation_progress as progress
+import device_detection
 
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
@@ -25,6 +26,13 @@ CATALOG = {
         "description": "Previous stable Python firmware, useful for compatibility testing.",
         "url": "https://micropython.org/resources/firmware/ESP32_GENERIC_S3-SPIRAM_OCT-20260406-v1.28.0.bin",
         "source": "https://micropython.org/download/ESP32_GENERIC_S3/",
+        "erase": True,
+    },
+    "waveshare-epaper-169-e6-factory": {
+        "name": "Waveshare 1.69 E6 e-paper factory demo",
+        "description": "Official XiaoZhi AI voice/display demo for ESP32-S3-ePaper-1.69-ER2 and ER2-EN. Not MicroPython.",
+        "url": "https://raw.githubusercontent.com/waveshareteam/ESP32-S3-ePaper-1.69-ER2/d4b22e44d9eabe4c4291299a399ba8fdb9410d6b/firmware/ESP32-S3-ePaper-1.69-ER2_FactoryOnly_20261118.bin",
+        "source": "https://github.com/waveshareteam/ESP32-S3-ePaper-1.69-ER2/tree/d4b22e44d9eabe4c4291299a399ba8fdb9410d6b/firmware",
         "erase": True,
     },
     "waveshare-factory": {
@@ -154,6 +162,13 @@ def operation(request):
         if baud not in (115200, 460800, 921600):
             raise ValueError("Unsupported flashing baud.")
         erase = data.get("erase") == "yes"
+        if "board" in data:
+            selected, _ = device_detection.resolve_requested(data["board"], port=port, verify=True)
+            if key == "waveshare-factory" and selected != "waveshare-amoled-143":
+                raise ValueError("The 1.43 AMOLED factory image cannot be flashed to the E6 "
+                                 "or an unregistered board. Confirm the correct 1.43 board first.")
+            if key == "waveshare-epaper-169-e6-factory" and selected != "waveshare-epaper-169-e6":
+                raise ValueError("The 1.69 E6 factory image requires a selected or remembered E6 board.")
         if key in CATALOG:
             if key == "waveshare-factory" and data.get("model") != "1.43":
                 raise ValueError("Confirm the standard 1.43 / 1.43-B model, not 1.43C.")

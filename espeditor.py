@@ -10,7 +10,8 @@ from pathlib import Path
 
 import serial
 from serial.tools import list_ports
-from django.http import JsonResponse
+import device_detection
+from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render
 from django.urls import path
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -144,8 +145,62 @@ def index(request):
 
 @require_GET
 def ports(request):
-    return JsonResponse({"ports": [{"device": p.device, "description": p.description}
-                                   for p in list_ports.comports()]})
+    return JsonResponse({"ports": device_detection.list_candidates(list_ports.comports())})
+
+
+@require_GET
+def device_picker_script(request):
+    return HttpResponse((BASE / "device_picker.js").read_text(encoding="utf-8"),
+                        content_type="text/javascript; charset=utf-8")
+
+
+@require_GET
+def hardware_profiles(request):
+    return JsonResponse({"profiles": [{"id": key, **profile}
+                                     for key, profile in device_detection.PROFILES.items()]})
+
+
+@require_POST
+def detect_devices(request):
+    if not LOCK.acquire(blocking=False):
+        return JsonResponse({"error": "Device or builder is busy."}, status=409)
+    try:
+        data = json.loads(request.body or b"{}")
+        if not isinstance(data, dict):
+            raise ValueError("Expected a JSON object.")
+        selected = data.get("port")
+        if selected is not None:
+            device_port(selected)
+        return JsonResponse({"ports": device_detection.detect(list_ports.comports(), selected)})
+    except (ValueError, TypeError) as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    finally:
+        LOCK.release()
+
+
+@require_POST
+def remember_device(request):
+    if not LOCK.acquire(blocking=False):
+        return JsonResponse({"error": "Device or builder is busy."}, status=409)
+    try:
+        data = json.loads(request.body)
+        if not isinstance(data, dict):
+            raise ValueError("Expected a JSON object.")
+        port = device_port(data.get("port"))
+        profile = data.get("profile")
+        if not isinstance(profile, str) or profile not in device_detection.PROFILES or profile == "esp32s3-generic":
+            raise ValueError("Choose a specific Waveshare board.")
+        found = device_detection.probe(port)
+        if not found.get("confirmed") or found["chip"] != "ESP32-S3":
+            raise ValueError("An ESP32-S3 ROM response with MAC address is required.")
+        device_detection.remember(found["mac"], profile)
+        return JsonResponse({"device": port, "mac": found["mac"], "profile": profile})
+    except (ValueError, TypeError) as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except OSError as exc:
+        return JsonResponse({"error": str(exc)}, status=502)
+    finally:
+        LOCK.release()
 
 
 @require_POST
@@ -214,4 +269,8 @@ urlpatterns = [path("", flow.index),
                path("api/firmware/", firmware.catalog),
                path("api/firmware/operation/", firmware.operation),
                path("api/ports/", ports),
+               path("api/devices/picker.js", device_picker_script),
+               path("api/devices/profiles/", hardware_profiles),
+               path("api/devices/detect/", detect_devices),
+               path("api/devices/remember/", remember_device),
                path("api/device/", operation)]

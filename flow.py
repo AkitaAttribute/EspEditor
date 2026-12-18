@@ -6,6 +6,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 from flow_compiler import compile_flow, SAMPLE, KINDS, DEFAULTS
 import native
+import device_detection
 import operation_progress as progress
 from flow_metadata import embed
 from pet_flow import SAMPLE as PET_SAMPLE, CONFIG_FIELDS, migrate_flow
@@ -46,6 +47,14 @@ def operation(request):
                 if data.get("confirm") is not True:
                     raise ValueError("Confirm firmware replacement.")
                 port = device_port(data.get("port"))
+            if "board" in data:
+                selected, _ = device_detection.resolve_requested(
+                    data["board"], port=data.get("port") if action == "flash" else None,
+                    verify=(action == "flash"))
+                if any(n["type"].startswith("pet_") for n in current["nodes"]) and selected != "waveshare-amoled-143":
+                    raise ValueError("Virtual pet display firmware supports only the Waveshare 1.43-inch AMOLED. "
+                                     "Select and confirm that board; E6 e-paper needs a separate driver.")
+                progress.report("Target hardware: " + device_detection.PROFILES[selected]["name"])
             artifact, output = native.build(rust, diagnostics=diagnostics)
             if action == "flash":
                 progress.report("Opening serial port " + port + ". Keep USB connected.", "Connecting to ESP32")
