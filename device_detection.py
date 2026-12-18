@@ -51,11 +51,11 @@ def registered():
         return {}
     return {str(mac).lower(): profile for mac, profile in data.items()
             if isinstance(mac, str) and re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", mac)
-            and profile in PROFILES}
+            and isinstance(profile, str) and profile in PROFILES}
 
 
 def remember(mac, profile):
-    if profile not in PROFILES or profile == "esp32s3-generic":
+    if not isinstance(profile, str) or profile not in PROFILES or profile == "esp32s3-generic":
         raise ValueError("Choose a specific Waveshare board to remember.")
     mac = mac.lower()
     if not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
@@ -150,7 +150,7 @@ def detect(ports, selected=None):
 
 def resolve_requested(requested, port=None, verify=False):
     """Resolve user selection; verify an actual ESP32-S3 before destructive writes."""
-    if requested not in PROFILES and requested != "auto":
+    if not isinstance(requested, str) or requested not in PROFILES and requested != "auto":
         raise ValueError("Unknown target board profile.")
     found = None
     if verify:
