@@ -6,6 +6,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 import operation_progress as progress
+import device_detection
 
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
@@ -154,6 +155,11 @@ def operation(request):
         if baud not in (115200, 460800, 921600):
             raise ValueError("Unsupported flashing baud.")
         erase = data.get("erase") == "yes"
+        if "board" in data:
+            selected, _ = device_detection.resolve_requested(data["board"], port=port, verify=True)
+            if key == "waveshare-factory" and selected != "waveshare-amoled-143":
+                raise ValueError("The 1.43 AMOLED factory image cannot be flashed to the E6 "
+                                 "or an unregistered board. Confirm the correct 1.43 board first.")
         if key in CATALOG:
             if key == "waveshare-factory" and data.get("model") != "1.43":
                 raise ValueError("Confirm the standard 1.43 / 1.43-B model, not 1.43C.")
