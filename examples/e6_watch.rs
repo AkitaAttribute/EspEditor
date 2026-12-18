@@ -34,6 +34,7 @@ const CLOCK_H: usize = 78;
 // until the original image and stock refresh have been tested on hardware.
 const EXPERIMENTAL_HOLD: bool = cfg!(feature = "e6-experimental-hold");
 const HOLD_NIBBLE: u8 = 7;
+const PARTIAL_BUDGET: u8 = 10;
 
 static FRAME: ConstStaticCell<[u8; FRAME_BYTES]> = ConstStaticCell::new([0; FRAME_BYTES]);
 static PRIOR: ConstStaticCell<[u8; FRAME_BYTES]> = ConstStaticCell::new([0; FRAME_BYTES]);
@@ -257,14 +258,18 @@ impl E6 {
     }
     fn present(&mut self, frame: &[u8; FRAME_BYTES], prev: Option<&[u8; FRAME_BYTES]>)
         -> Result<(), &'static str> {
+        let started = ms();
         self.write_plane(1, frame, prev);
         self.write_plane(2, frame, prev);
+        println!("E6 transfer {} ms; HOLD={}", ms()-started, EXPERIMENTAL_HOLD && prev.is_some());
         self.refresh()
     }
     fn refresh(&mut self) -> Result<(), &'static str> {
         self.cmd(3, 0x04, &[]); self.wait_ready()?;
         self.delay.delay_millis(10);
+        let started = ms();
         self.cmd(3, 0x12, &[0]); self.delay.delay_millis(10); self.wait_ready()?;
+        println!("E6 DRF complete {} ms", ms()-started);
         self.cmd(3, 0x02, &[0]); self.wait_ready()?;
         self.delay.delay_millis(20);
         Ok(())
@@ -351,6 +356,7 @@ fn main() -> ! {
         if !rtc_write(&mut i2c, t) { println!("RTC write failed"); }
     }
     let mut last_displayed = None;
+    let mut partial_count = 0u8;
     let mut last_key = false;
     let mut last_boot = false;
     let mut last_press_ms = 0u64;
@@ -389,13 +395,18 @@ fn main() -> ! {
         if last_displayed != Some(t) && (last_displayed.is_none() || !editing) {
             prior.copy_from_slice(frame);
             render_clock(frame, t);
-            let old = if last_displayed.is_some() { Some(&*prior) } else { None };
+            let old = if EXPERIMENTAL_HOLD && last_displayed.is_some() && partial_count < PARTIAL_BUDGET { Some(&*prior) } else { None };
+            let partial = old.is_some();
             println!("Watch {:02}:{:02}, E6 present", t.h, t.m);
             match epd.present(frame, old) {
-                Ok(()) => last_displayed = Some(t),
+                Ok(()) => {
+                    last_displayed = Some(t);
+                    partial_count = if partial { partial_count + 1 } else { 0 };
+                },
                 Err(err) => {
                     println!("E6 present failed: {}", err);
                     last_displayed = None;
+                    partial_count = 0;
                     epd.delay.delay_millis(1000);
                     let _ = epd.initialize(&mut i2c);
                 },

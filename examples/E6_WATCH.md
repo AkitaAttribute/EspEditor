@@ -98,3 +98,6 @@ Both modes use the existing EspEditor ESP-HAL 1.3.0 Xtensa toolchain.
 The factory green LED blinks during display refresh, not ROM download. The factory application can turn off main power through the AXP2101. Start flashing before waking the board; if necessary hold BOOT and briefly press and release PWR when the connection stage starts. Release BOOT after power-on. Do not hold PWR continuously. USB reset can interrupt running firmware but cannot power on an ESP whose PMIC has switched off its supply.
 
 The startup sequence now mirrors the vendor white clear, two-second delay, and image presentation. Each SPI data byte has its own chip-select pulse, as in DEV_Config.cpp / EPD_1in69e.cpp. A conservative 1 us clock half-period avoids relying on Arduino GPIO overhead.
+
+### Isolated update experiment
+Enable Experimental E6 HOLD in the Advanced editor to test the stock waveform with unchanged pixels encoded as 7, now using the corrected per-byte SPI framing. A full refresh is forced after ten experimental updates or a failed refresh. Serial output separates framebuffer transfer duration from DRF BUSY duration. Do not interrupt DRF when the digits first appear: that is not a documented completion signal. The default remains stock until the hold code is verified on this panel.
