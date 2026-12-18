@@ -366,7 +366,7 @@ fn main() -> ! {
             println!("Watch {:02}:{:02}, E6 present", t.h, t.m);
             match epd.present(frame, old) {
                 Ok(()) => last_displayed = Some(t),
-                Err(err) => println!("E6 present failed: {}", err),
+                Err(err) => { println!("E6 present failed: {}", err); last_displayed = None; },
             }
         }
         epd.delay.delay_millis(250);
