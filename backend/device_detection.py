@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -97,10 +98,11 @@ def list_candidates(ports):
     return results
 
 
-def probe(port, timeout=12):
+def probe(port, timeout=12, manual=False):
     """Read ROM chip type/MAC without writing flash. Esptool resets the target."""
     args = [sys.executable, "-m", "esptool", "--chip", "auto", "--port", port,
-            "--baud", "115200", "--before", "default_reset", "--after", "hard_reset", "read_mac"]
+            "--baud", "115200", "--before", "no_reset" if manual else "default_reset",
+            "--after", "no_reset" if manual else "hard_reset", "read_mac"]
     try:
         run = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
                              errors="replace", timeout=timeout)
@@ -148,13 +150,30 @@ def detect(ports, selected=None):
     return results
 
 
-def resolve_requested(requested, port=None, verify=False):
+def wait_download_port(port, timeout=60):
+    """Wait for the selected port, or a single newly appearing native ESP USB port."""
+    from serial.tools import list_ports
+    from backend import operation_progress as progress
+    progress.report("Enter download mode: hold BOOT while powering on with PWR/USB. Waiting for ESP USB.", "Connecting to ESP32")
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        ports = list(list_ports.comports())
+        if port and any(p.device == port for p in ports):
+            return port
+        candidates = [p.device for p in ports if getattr(p, "vid", None) == ESPRESSIF_VID]
+        if len(candidates) == 1:
+            return candidates[0]
+        time.sleep(0.25)
+    raise ValueError("Download port not found. Hold BOOT during power-on, refresh ports and retry.")
+
+
+def resolve_requested(requested, port=None, verify=False, manual=False):
     """Resolve user selection; verify an actual ESP32-S3 before destructive writes."""
     if not isinstance(requested, str) or requested not in PROFILES and requested != "auto":
         raise ValueError("Unknown target board profile.")
     found = None
     if verify:
-        found = probe(port)
+        found = probe(port, manual=True) if manual else probe(port)
         if not found.get("confirmed"):
             raise ValueError("ESP ROM detection failed on " + port + ": " + found.get("error", "Unknown error"))
         if found["chip"] != "ESP32-S3":

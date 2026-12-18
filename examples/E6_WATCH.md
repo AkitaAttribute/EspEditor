@@ -9,8 +9,8 @@ dual-controller EPD, ESP32-S3R8, AXP2101 and PCF85063 RTC.
 2. Click **Load E6 watch**. This loads `examples/e6_watch.rs` in Advanced
    Rust mode, selects the 1.69-inch E6 hardware profile and leaves
    **Experimental E6 HOLD** **off**.
-3. Connect the 1.69-inch E6, click Detect ESP, then Remember board if needed.
-4. Build and flash. The existing Native builder copies
+3. Hold BOOT while powering on the E6 to enter ROM download mode. Do not click Detect ESP before flashing.
+4. Build and flash. Alternatively, select **Waveshare 1.69 E6 Rust Watch** in the flow editor firmware dropdown and click Flash selected firmware. The E6 path builds first and uses no-reset ROM communication. The existing Native builder copies
    `native_project/assets/waveshare_e6_scene.bin` into its Cargo build
    directory automatically.
 

@@ -61,3 +61,21 @@ class NativeCompilerTests(SimpleTestCase):
         r=self.client.post("/api/native/operation/",{"action":"build","text":SAMPLE,
             "diagnostics":"false"},content_type="application/json")
         self.assertEqual(r.status_code,400)
+
+    @patch("backend.device_detection.resolve_requested")
+    @patch("backend.device_detection.wait_download_port", return_value="COM9")
+    @patch("backend.native.command", return_value="flashed")
+    @patch("backend.native.build", return_value=("watch.elf", "built"))
+    def test_e6_watch_manual_flash(self, build, command, wait, resolve):
+        from unittest.mock import Mock
+        order = Mock()
+        for name, mock in (("build", build), ("wait", wait), ("resolve", resolve), ("command", command)):
+            order.attach_mock(mock, name)
+        resolve.return_value = ("waveshare-epaper-169-e6", None)
+        r = self.client.post("/api/native/operation/", {"action":"flash", "example":"e6-watch",
+            "port":"COM3", "confirm":True}, content_type="application/json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual([c[0] for c in order.mock_calls], ["resolve", "build", "wait", "resolve", "command"])
+        self.assertTrue(resolve.call_args.kwargs["manual"])
+        self.assertIn("no-reset", command.call_args.args[0])
+        self.assertIn("COM9", command.call_args.args[0])

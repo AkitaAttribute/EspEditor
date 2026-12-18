@@ -49,9 +49,9 @@ function controls(){
  for(const e of document.querySelectorAll('input,select,textarea'))e.disabled=busy||updateRestarting;
  $('build').disabled=busy||setupRunning||updateRestarting||!ready;
  const choice=$('firmware-choice').value;
- $('diagnostics-field').hidden=choice!=='flow';
- $('flash').disabled=busy||setupRunning||updateRestarting||!$('port').value||(choice==='flow'&&!ready);
- $('download-firmware').disabled=busy||setupRunning||updateRestarting||choice==='flow'||choice==='custom';
+ $('diagnostics-field').hidden=!['flow','e6-watch'].includes(choice);
+ $('flash').disabled=busy||setupRunning||updateRestarting||(! $('port').value&&choice!=='e6-watch'&&$('board-profile').value!=='waveshare-epaper-169-e6')||(['flow','e6-watch'].includes(choice)&&!ready);
+ $('download-firmware').disabled=busy||setupRunning||updateRestarting||choice==='flow'||choice==='e6-watch'||choice==='custom';
  $('install-rust').disabled=busy||setupRunning||updateRestarting||ready;$('install-rust').textContent=setupRunning?'Installing Rust…':ready?'Rust installed':'Install Rust setup';
  $('serial').disabled=busy||setupRunning||updateRestarting||!$('port').value;
  $('toolchain').disabled=busy||setupRunning||updateRestarting;
@@ -244,13 +244,13 @@ $('save-rust').onclick=()=>{if(generated)download('main.rs',generated,'text/plai
 window.addEventListener('beforeunload',e=>{if(pending()){e.preventDefault();e.returnValue='';}});
 function firmwareHint(){
  const key=$('firmware-choice').value,item=firmwareItems.find(x=>x.id===key);
- $('firmware-hint').textContent=key==='flow'?'Builds and flashes the current flow.':key==='custom'?'Flash a local ESP32-S3 binary.':item?item.description+(item.cached?' (Downloaded)':''):'';
+ $('firmware-hint').textContent=key==='flow'?'Builds and flashes the current flow.':key==='e6-watch'?'Builds the E6 watch. Hold BOOT during power-on; do not use Detect ESP first.':key==='custom'?'Flash a local ESP32-S3 binary.':item?item.description+(item.cached?' (Downloaded)':''):'';
  controls();
 }
 async function loadFirmware(){
  const d=await request('/api/firmware/'),select=$('firmware-choice'),old=select.value;
  firmwareItems=d.firmwares;select.replaceChildren();
- for(const item of [{id:'flow',name:'Current flow (native Rust)'},...firmwareItems,{id:'custom',name:'Custom local .bin'}]){
+ for(const item of [{id:'flow',name:'Current flow (native Rust)'},{id:'e6-watch',name:'Waveshare 1.69 E6 Rust Watch'},...firmwareItems,{id:'custom',name:'Custom local .bin'}]){
   const o=element('option',item.name);o.value=item.id;select.append(o);
  }
  if([...select.options].some(o=>o.value===old))select.value=old;
@@ -269,6 +269,12 @@ $('firmware-choice').onchange=firmwareHint;
 $('download-firmware').onclick=()=>task(()=>firmwareRequest('download'));
 $('flash').onclick=()=>{
  if($('firmware-choice').value==='flow'){task(()=>execute('flash'));return;}
+ if($('firmware-choice').value==='e6-watch'){task(async()=>{
+  if(!confirm('Flash the Waveshare 1.69 E6 watch? Hold BOOT while powering on to enter download mode. Do not click Detect ESP.'))return;
+  $('board-profile').value='waveshare-epaper-169-e6';
+  const d=await liveRequest('/api/native/operation/',{action:'flash',example:'e6-watch',board:'waveshare-epaper-169-e6',port:$('port').value,confirm:true,diagnostics:$('diagnostics').checked});
+  log(d.output);await scan();
+ });return;}
  const key=$('firmware-choice').value,item=firmwareItems.find(x=>x.id===key);
  $('firmware-title').textContent=item?.name||'Custom ESP32-S3 binary';
  $('firmware-description').textContent=item?.description||'Select a compatible binary and its documented flash address.';

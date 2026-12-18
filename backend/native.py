@@ -228,7 +228,11 @@ def operation(request):
         mode = data.get("mode", "friendly")
         if mode not in ("friendly", "rust"):
             raise ValueError("Unknown source mode.")
-        source = text_value(data.get("text"))
+        source = ((ROOT / "examples" / "e6_watch.rs").read_text(encoding="utf-8")
+                  if data.get("example") == "e6-watch" else text_value(data.get("text")))
+        if data.get("example") == "e6-watch":
+            mode = "rust"
+            data["board"] = "waveshare-epaper-169-e6"
         rust = translate(source) if mode == "friendly" else source
         if action == "translate":
             return JsonResponse({"rust": rust})
@@ -236,13 +240,15 @@ def operation(request):
             return JsonResponse({"error": "Device or builder is busy."}, status=409)
         try:
             if action == "flash":
-                port = device_port(data.get("port"))
+                port = data.get("port")
+                if data.get("board") != "waveshare-epaper-169-e6":
+                    port = device_port(port)
                 if data.get("confirm") is not True:
                     raise ValueError("Confirm firmware replacement.")
             if "board" in data:
                 selected, _ = device_detection.resolve_requested(
                     data["board"], port=data.get("port") if action == "flash" else None,
-                    verify=(action == "flash"))
+                    verify=(action == "flash" and data["board"] != "waveshare-epaper-169-e6"))
                 progress.report("Target hardware: " + device_detection.PROFILES[selected]["name"])
                 if selected == "waveshare-epaper-169-e6" and "WAVESHARE_E6_WATCH_V1" not in rust:
                     progress.report("E6 selected; generic Rust has no automatic E6 display driver.")
@@ -256,9 +262,13 @@ def operation(request):
             artifact, output = build(rust, diagnostics=diagnostics,
                                      **({"e6_hold": True} if e6_hold else {}))
             if action == "flash":
+                manual = data.get("board") == "waveshare-epaper-169-e6"
+                if manual:
+                    port = device_detection.wait_download_port(port)
+                    device_detection.resolve_requested(data["board"], port=port, verify=True, manual=True)
                 progress.report("Opening serial port " + port + ". Keep USB connected.", "Connecting to ESP32")
                 output += "\n" + command(["espflash", "flash", "--chip", "esp32s3",
-                                          "--port", port, str(artifact)], cwd=PROJECT, timeout=240)
+                                          "--port", port, *(["--before", "no-reset"] if manual else []), str(artifact)], cwd=PROJECT, timeout=240)
                 if diagnostics:
                     output += post_flash_serial(port)
                 else:

@@ -119,11 +119,11 @@ def run_tool(args, timeout=240):
     return output
 
 
-def flash(port, filename, address, baud, erase):
+def flash(port, filename, address, baud, erase, manual=False):
     validate_image(filename)
     progress.report(f"Firmware image: {Path(filename).stat().st_size:,} bytes. Port {port}, baud {baud}, offset {hex(address)}.", "Connecting to ESP32")
     # esptool checks image compatibility and verifies the write. Do not use --force.
-    args = ["--chip", "esp32s3", "--port", port, "--baud", str(baud), "write_flash"]
+    args = ["--chip", "esp32s3", "--port", port, "--baud", str(baud), *(["--before", "no_reset"] if manual else []), "write_flash"]
     if erase:
         args.append("--erase-all")
     args += ["--flash_size", "detect", hex(address), str(filename)]
@@ -155,7 +155,8 @@ def operation(request):
                 raise ValueError("Select catalog firmware.")
             download(key)
             return JsonResponse({"output": "Firmware downloaded to local cache.", "cached": True})
-        port = device_port(data.get("port"))
+        manual = data.get("board") == "waveshare-epaper-169-e6"
+        port = data.get("port") if manual else device_port(data.get("port"))
         if data.get("confirm") != "yes":
             raise ValueError("Confirm the flash operation.")
         baud = int(data.get("baud", "460800"))
@@ -163,7 +164,7 @@ def operation(request):
             raise ValueError("Unsupported flashing baud.")
         erase = data.get("erase") == "yes"
         if "board" in data:
-            selected, _ = device_detection.resolve_requested(data["board"], port=port, verify=True)
+            selected, _ = device_detection.resolve_requested(data["board"], port=port, verify=not manual)
             if key == "waveshare-factory" and selected != "waveshare-amoled-143":
                 raise ValueError("The 1.43 AMOLED factory image cannot be flashed to the E6 "
                                  "or an unregistered board. Confirm the correct 1.43 board first.")
@@ -173,7 +174,10 @@ def operation(request):
             if key == "waveshare-factory" and data.get("model") != "1.43":
                 raise ValueError("Confirm the standard 1.43 / 1.43-B model, not 1.43C.")
             filename = download(key)
-            output = flash(port, filename, 0, baud, erase)
+            if manual:
+                port = device_detection.wait_download_port(port)
+                device_detection.resolve_requested(data["board"], port=port, verify=True, manual=True)
+            output = flash(port, filename, 0, baud, erase, manual=True) if manual else flash(port, filename, 0, baud, erase)
         elif key == "custom":
             upload = request.FILES.get("image")
             if not upload or not upload.name.lower().endswith(".bin") or upload.size > LIMIT:
@@ -184,7 +188,10 @@ def operation(request):
             with tempfile.TemporaryDirectory() as folder:
                 filename = Path(folder) / "firmware.bin"
                 copy_limited(upload.chunks(), filename)
-                output = flash(port, filename, address, baud, erase)
+                if manual:
+                    port = device_detection.wait_download_port(port)
+                    device_detection.resolve_requested(data["board"], port=port, verify=True, manual=True)
+                output = flash(port, filename, address, baud, erase, manual=True) if manual else flash(port, filename, address, baud, erase)
         else:
             raise ValueError("Select firmware.")
         progress.report("Flash command completed successfully.", "Complete")
