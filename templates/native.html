@@ -6,7 +6,7 @@ header,.bar{background:#232831;padding:.8rem;display:flex;gap:.55rem;align-items
 #board-profile{display:inline-block;max-width:min(320px,70vw);height:auto;vertical-align:middle}
 </style></head><body>
 <header><b>ESPeditor Native</b><a href="/">Flow editor</a><a href="/micropython/">MicroPython / firmware recovery</a><span id="state">Checking toolchain</span></header>
-<div class="bar"><label>Port <select id="port"></select></label><button id="ports">Refresh ports</button><button id="detect-esp" title="Probe USB/serial ports; may restart running ESP firmware">Detect ESP</button><label>Board <select id="board-profile"></select></label><button id="remember-board" title="Remember a confirmed model by ESP MAC address">Remember board</button><small id="device-status" aria-live="polite"></small><button id="check">Check toolchain</button><button id="translate">Generate Rust</button><button id="build">Build</button><label title="Enable built-in firmware debug logging and post-flash serial capture"><input type="checkbox" id="diagnostics"> Firmware diagnostics</label><button id="flash">Build &amp; flash</button><button id="serial">Read serial (2s)</button></div>
+<div class="bar"><label>Port <select id="port"></select></label><button id="ports">Refresh ports</button><button id="detect-esp" title="Probe USB/serial ports; may restart running ESP firmware">Detect ESP</button><label>Board <select id="board-profile"></select></label><button id="remember-board" title="Remember a confirmed model by ESP MAC address">Remember board</button><small id="device-status" aria-live="polite"></small><button id="e6-watch">Load E6 watch</button><label title="Unverified on the 1.69 E6: use stock refresh first. Sends unchanged pixels as experimental controller HOLD code."><input type="checkbox" id="e6-hold"> Experimental E6 HOLD</label><button id="check">Check toolchain</button><button id="translate">Generate Rust</button><button id="build">Build</button><label title="Enable built-in firmware debug logging and post-flash serial capture"><input type="checkbox" id="diagnostics"> Firmware diagnostics</label><button id="flash">Build &amp; flash</button><button id="serial">Read serial (2s)</button></div>
 <details open><summary>Getting started</summary>
 <p>First-time native setup: double-click <code>setup_rust.bat</code> in the repository, then check the toolchain. No MicroPython firmware is required. Write friendly code on the left, generate Rust, or build and flash directly. To edit the generated Rust manually, enable Advanced Rust mode.</p>
 <small>Supported: signed 32-bit wrapping integers, booleans, strings, assignments, arithmetic (+ - *), bitwise operations, comparisons, if/else, while, for range, print and sleep_ms. New variables inside blocks are local. No Python imports, functions, lists, or display drivers in this first version. Native Rust mode supports full Rust within the supplied bare-metal Cargo project.</small></details>
@@ -22,7 +22,7 @@ const picker=ESPDevicePicker.create($('port'),$('board-profile'),$('device-statu
 function log(s){$('output').textContent=String(s||'(no output)');$('output').scrollTop=$('output').scrollHeight;}
 function controls(){
   for(const b of document.querySelectorAll('button'))b.disabled=busy;
-  for(const id of ['port','board-profile','advanced'])$(id).disabled=busy;
+  for(const id of ['port','board-profile','advanced','e6-hold'])$(id).disabled=busy;
   $('translate').disabled=busy||$('advanced').checked;
   $('build').disabled=busy||!ready;$('flash').disabled=busy||!ready||!$('port').value;
   $('source').readOnly=busy||$('advanced').checked;$('rust').readOnly=busy||!$('advanced').checked;
@@ -81,7 +81,7 @@ async function run(action){
   const advanced=$('advanced').checked, text=$(advanced?'rust':'source').value;
   if(action==='flash'&&!confirm('Replace the current device firmware on '+$('port').value+'? Back up device files first.'))return;
   log(action==='translate'?'Translating…':'Compiling native firmware…');
-  const payload={action,mode:advanced?'rust':'friendly',text,port:$('port').value,board:$('board-profile').value,confirm:action==='flash',diagnostics:$('diagnostics').checked};
+  const payload={action,mode:advanced?'rust':'friendly',text,port:$('port').value,board:$('board-profile').value,confirm:action==='flash',diagnostics:$('diagnostics').checked,experimental_hold:$('e6-hold').checked};
   const d=['build','flash'].includes(action)?await liveRequest('/api/native/operation/',payload):await request('/api/native/operation/',payload);if(!d)return;
   $('rust').value=d.rust;if(!advanced)generatedFor=$('source').value;
   log(d.output||'Rust generated successfully.');
@@ -91,6 +91,16 @@ $('ports').onclick=()=>task(ports);
 $('detect-esp').onclick=()=>task(async()=>{const devices=await picker.detect();log(devices.length?devices.map(x=>x.device+' '+x.chip+' '+x.mac+(x.profile?' ('+x.profile+')':'')).join('\n'):'No ESP ROM response detected. Try BOOT/RESET and scan again.');});
 $('remember-board').onclick=()=>task(async()=>{const found=await picker.remember();log('Remembered '+found.mac+' as '+found.profile);});
 $('port').onchange=controls;$('check').onclick=()=>task(check);
+$('e6-watch').onclick=()=>task(async()=>{
+  if(!confirm('Load the Waveshare E6 Rust watch example? This replaces the generated Rust text.'))return;
+  const data=await request('/api/native/watch/');
+  $('board-profile').value=data.board;
+  $('e6-hold').checked=false;
+  $('advanced').checked=true;
+  $('rust').value=data.rust;
+  generatedFor=$('source').value;
+  log('Loaded E6 watch example with the official Waveshare background. Select the E6 board. Stock refresh is the default; KEY advances minutes and BOOT advances hours.');
+});
 for(const id of ['translate','build','flash'])$(id).onclick=()=>task(()=>run(id));
 $('advanced').onchange=()=>{if($('advanced').checked&&generatedFor!==$('source').value){$('advanced').checked=false;log('Generate Rust from the current friendly source first.');}controls();};
 $('example').onclick=()=>{if(confirm('Replace friendly source with the example?')){$('advanced').checked=false;$('source').value=sample;controls();}};

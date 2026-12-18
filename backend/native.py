@@ -143,7 +143,7 @@ def diagnostics_option(data):
     return value
 
 
-def build(source, diagnostics=False):
+def build(source, diagnostics=False, e6_hold=False):
     progress.report("Preparing Cargo project for ESP32-S3.", "Preparing source")
     PROJECT.mkdir(parents=True, exist_ok=True)
     shutil.copytree(ROOT / "native_project", PROJECT, dirs_exist_ok=True)
@@ -151,8 +151,13 @@ def build(source, diagnostics=False):
     (PROJECT / "src" / "main.rs").write_text(source, encoding="utf-8")
     progress.report("Starting release build. Cargo may fetch dependencies on the first build.", "Compiling Rust")
     args = ["rustup", "run", "esp", "cargo", "build", "--release", "--target", TARGET]
+    features = []
     if diagnostics:
-        args += ["--features", "pet-diagnostics"]
+        features.append("pet-diagnostics")
+    if e6_hold:
+        features.append("e6-experimental-hold")
+    if features:
+        args += ["--features", ",".join(features)]
     progress.report("Firmware diagnostics: " + ("enabled" if diagnostics else "disabled") + ".")
     output = command(args, cwd=PROJECT)
     artifact = PROJECT / "target" / TARGET / "release" / "espeditor-native"
@@ -193,6 +198,14 @@ def index(request):
 
 
 @require_GET
+def watch_example(request):
+    """Bundled E6-only Rust example. The image stays in native_project/assets."""
+    return JsonResponse({"rust": (ROOT / "examples" / "e6_watch.rs").read_text(encoding="utf-8"),
+                         "board": "waveshare-epaper-169-e6",
+                         "asset": "waveshare_e6_scene.bin"})
+
+
+@require_GET
 def information(request):
     return JsonResponse({"sample": SAMPLE, **status()})
 
@@ -209,6 +222,9 @@ def operation(request):
         if action not in ("translate", "build", "flash"):
             raise ValueError("Unknown native action.")
         diagnostics = diagnostics_option(data)
+        e6_hold = data.get("experimental_hold", False)
+        if type(e6_hold) is not bool:
+            raise ValueError("Experimental HOLD must be a boolean.")
         mode = data.get("mode", "friendly")
         if mode not in ("friendly", "rust"):
             raise ValueError("Unknown source mode.")
@@ -228,9 +244,17 @@ def operation(request):
                     data["board"], port=data.get("port") if action == "flash" else None,
                     verify=(action == "flash"))
                 progress.report("Target hardware: " + device_detection.PROFILES[selected]["name"])
-                if selected == "waveshare-epaper-169-e6":
-                    progress.report("E6 profile uses generic ESP32-S3 Rust for now; no E6 display driver is included.")
-            artifact, output = build(rust, diagnostics=diagnostics)
+                if selected == "waveshare-epaper-169-e6" and "WAVESHARE_E6_WATCH_V1" not in rust:
+                    progress.report("E6 selected; generic Rust has no automatic E6 display driver.")
+                if e6_hold:
+                    progress.report("EXPERIMENTAL HOLD enabled (unvalidated on the 1.69 E6).")
+            watch_source = "WAVESHARE_E6_WATCH_V1" in rust
+            if watch_source and ("board" not in data or selected != "waveshare-epaper-169-e6"):
+                raise ValueError("The E6 watch must be built for the Waveshare 1.69 E6 profile.")
+            if e6_hold and not watch_source:
+                raise ValueError("Experimental HOLD is available only for the E6 watch example.")
+            artifact, output = build(rust, diagnostics=diagnostics,
+                                     **({"e6_hold": True} if e6_hold else {}))
             if action == "flash":
                 progress.report("Opening serial port " + port + ". Keep USB connected.", "Connecting to ESP32")
                 output += "\n" + command(["espflash", "flash", "--chip", "esp32s3",
