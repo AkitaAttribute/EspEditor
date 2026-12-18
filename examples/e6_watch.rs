@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-// Waveshare ESP32-S3-ePaper-1.69-ER2(-EN) watch.
+// WAVESHARE_E6_WATCH_V1 — Waveshare ESP32-S3-ePaper-1.69-ER2(-EN) watch.
 // Source asset: Waveshare's Image6color[80000] from 04_ePaper_Test/ImageData.cpp.
 // GPIO, dual-controller command sequence and AXP2101 power rails are derived
 // from the same Waveshare example (not from the 1.43-inch AMOLED firmware).
@@ -23,9 +23,9 @@ const W: usize = 400;
 const H: usize = 400;
 const FRAME_BYTES: usize = W * H / 2;
 const BG: &[u8; FRAME_BYTES] = include_bytes!("../assets/waveshare_e6_scene.bin");
-const CLOCK_X: usize = 65;
+const CLOCK_X: usize = 64;
 const CLOCK_Y: usize = 306;
-const CLOCK_W: usize = 270;
+const CLOCK_W: usize = 272;
 const CLOCK_H: usize = 78;
 
 // The 7.09-inch dual-chip S6 has documented per-pixel HOLD code 7.
