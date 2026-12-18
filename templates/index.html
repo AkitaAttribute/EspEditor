@@ -21,7 +21,7 @@ dialog{background:#232831;color:inherit;border:1px solid #4b5565;border-radius:8
 </style>
 </head>
 <body>
-<header><strong>ESPeditor</strong><a href="/" style="color:#a4c8ff">Flow editor</a><a href="/native/" style="color:#a4c8ff">Native Rust editor</a><select id="port" aria-label="Serial port"></select><button id="scan">Refresh ports</button><button id="detect-esp" title="Probe serial ports; running firmware may restart">Detect ESP</button><label>Board <select id="board" aria-label="Hardware profile"></select></label><button id="remember-board">Remember board</button><small id="device-status" aria-live="polite"></small><button id="connect">Connect</button><button id="disconnect">Disconnect</button><button id="firmware">Firmware</button><span id="status">Not connected</span></header>
+<header><strong>ESPeditor</strong><a href="/" style="color:#a4c8ff">Flow editor</a><a href="/native/" style="color:#a4c8ff">Native Rust editor</a><select id="port" aria-label="Serial port"></select><button id="scan">Refresh ports</button><button id="detect-esp" title="Probe serial ports; running firmware may restart">Detect ESP</button><label>Board <select id="board-profile" aria-label="Hardware profile"></select></label><button id="remember-board">Remember board</button><small id="device-status" aria-live="polite"></small><button id="connect">Connect</button><button id="disconnect">Disconnect</button><button id="firmware">Firmware</button><span id="status">Not connected</span></header>
 <main>
 <aside><div class="bar" style="padding:0;background:none;border:0"><b>Device files</b></div>
 <p id="folder">/</p><button id="up">Parent folder</button><button id="refresh">Refresh files</button><button id="new">New file</button><button id="mkdir">New folder</button><div id="files"></div></aside>
@@ -48,7 +48,7 @@ dialog{background:#232831;color:inherit;border:1px solid #4b5565;border-radius:8
 <script src="/api/devices/picker.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const picker=ESPDevicePicker.create($("port"),$("board"),$("device-status"));
+const picker=ESPDevicePicker.create($("port"),$("board-profile"),$("device-status"));
 let connected = null, folder = '/', dirty = false, busy = false;
 const csrf = () => document.cookie.split('; ').find(x=>x.startsWith('csrftoken='))?.split('=')[1];
 const log = text => { $('console').textContent += '\n'+String(text || '(no output)'); $('console').scrollTop=$('console').scrollHeight; };
@@ -156,7 +156,7 @@ async function firmwareAction(action){
     connected=null;$('files').replaceChildren();$('editor').value='';mark(false);
   }
   const form=new FormData();
-  for(const [k,v] of Object.entries({action,firmware:key,port,board:$('board').value,baud:$('fw-baud').value,erase:$('fw-erase').checked?'yes':'no',model:$('fw-model').checked?'1.43':'',address:$('fw-address').value,confirm:action==='flash'?'yes':''}))form.append(k,v);
+  for(const [k,v] of Object.entries({action,firmware:key,port,board:$('board-profile').value,baud:$('fw-baud').value,erase:$('fw-erase').checked?'yes':'no',model:$('fw-model').checked?'1.43':'',address:$('fw-address').value,confirm:action==='flash'?'yes':''}))form.append(k,v);
   if(key==='custom'&&$('fw-file').files[0])form.append('image',$('fw-file').files[0]);
   busy=true;controls();$('firmware').disabled=true;
   const fields=[...dlg.querySelectorAll('button,input,select')];fields.forEach(x=>x.disabled=true);
