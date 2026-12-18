@@ -104,3 +104,6 @@ Enable Experimental E6 HOLD in the Advanced editor to test the stock waveform wi
 
 ### Research basis
 Waveshare's Arduino EPD_1in69e.cpp uses DRF 12 00 for every image and documents no partial waveform. InkBoy docs/how-it-works.md uses an explicit no-drive state and a one-frame volatile LUT on SSD1681, not this controller. Spectra 6 research docs/format-s6.md section 7 identifies both 4 and 7 as hardwired holds on its 7.09-inch dual-chip sample, but not on all S6 controllers. This experiment tests code 4 with the known-good SPI framing; it does not shorten the stock LUT. If the background still flashes, obtain the exact controller register specification and read its active stock LUT before attempting a panel-specific volatile waveform. Do not copy SSD1681 commands or another panel's voltage settings.
+
+### Hardware result: code 4 rejected
+The 1.69-inch panel displayed black in unchanged areas with code 4 and still ran the full refresh. The dropdown now explicitly disables HOLD. Neither candidate code is qualified for this panel. Restore the complete image using stock palette values before further waveform work.

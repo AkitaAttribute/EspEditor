@@ -244,7 +244,7 @@ $('save-rust').onclick=()=>{if(generated)download('main.rs',generated,'text/plai
 window.addEventListener('beforeunload',e=>{if(pending()){e.preventDefault();e.returnValue='';}});
 function firmwareHint(){
  const key=$('firmware-choice').value,item=firmwareItems.find(x=>x.id===key);
- $('firmware-hint').textContent=key==='flow'?'Builds and flashes the current flow.':key==='e6-watch'?'Builds the E6 watch with experimental HOLD code 4 for minute updates, then attempts native USB bootloader reset. Green blinking means screen refresh, not download mode.':key==='custom'?'Flash a local ESP32-S3 binary.':item?item.description+(item.cached?' (Downloaded)':''):'';
+ $('firmware-hint').textContent=key==='flow'?'Builds and flashes the current flow.':key==='e6-watch'?'Builds the E6 watch, then attempts native USB bootloader reset. Green blinking means screen refresh, not download mode.':key==='custom'?'Flash a local ESP32-S3 binary.':item?item.description+(item.cached?' (Downloaded)':''):'';
  controls();
 }
 async function loadFirmware(){
@@ -273,7 +273,7 @@ $('flash').onclick=()=>{
  if($('firmware-choice').value==='e6-watch'){task(async()=>{
   if(!confirm('Flash the Waveshare 1.69 E6 watch? Automatic USB reset will be attempted. If powered off, hold BOOT and briefly tap PWR when the connection stage begins. Do not hold PWR or click Detect ESP.'))return;
   $('board-profile').value='waveshare-epaper-169-e6';
-  const d=await liveRequest('/api/native/operation/',{action:'flash',example:'e6-watch',experimental_hold:true,board:'waveshare-epaper-169-e6',port:$('port').value,confirm:true,diagnostics:$('diagnostics').checked});
+  const d=await liveRequest('/api/native/operation/',{action:'flash',example:'e6-watch',experimental_hold:false,board:'waveshare-epaper-169-e6',port:$('port').value,confirm:true,diagnostics:$('diagnostics').checked});
   if(!d)return;
   log(d.output);await scan();
  });return;}
