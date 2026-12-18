@@ -51,19 +51,19 @@ redraws only if HH:MM has changed. It does not update every 250 ms.
 
 ## Refresh modes
 
-**Stock (first frame; default in the Advanced editor):** uses Waveshare's dual-chip initialization,
+**Stock (default):** uses Waveshare's dual-chip initialization,
 power-on / refresh / power-off sequence and 80 kB native image encoding.
 The software updates only the 272 × 78 clock insert in memory, but
 **the panel receives and refreshes the full frame**. The full refresh is
 not shorter just because most pixels in RAM are unchanged.
 
-**Experimental E6 HOLD (enabled for the firmware dropdown):** the 7.09-inch dual-chip Spectra 6
+**Experimental E6 HOLD (explicit opt-in only):** the 7.09-inch dual-chip Spectra 6
 research reports that palette code 7 is a per-pixel HOLD code. This
 feature substitutes HOLD only for *unchanged* pixels in each subsequent
 frame; changed pixels keep their true six-color values. The mode is not
 proven on Waveshare's 1.69-inch E6 and **does not replace its stock
 17-second waveforms with a faster custom LUT**. It may not hold the
-unchanged background correctly. The firmware dropdown enables it automatically; the Advanced editor retains its explicit toggle. The first frame always uses real palette values.
+unchanged background correctly. The firmware dropdown disables it; the Advanced editor retains its explicit toggle. The first frame always uses real palette values.
 
 Published research to adapt and measure before any faster-LUT claim:
 
@@ -96,3 +96,5 @@ Both modes use the existing EspEditor ESP-HAL 1.3.0 Xtensa toolchain.
 ### Power and download mode
 
 The factory green LED blinks during display refresh, not ROM download. The factory application can turn off main power through the AXP2101. Start flashing before waking the board; if necessary hold BOOT and briefly press and release PWR when the connection stage starts. Release BOOT after power-on. Do not hold PWR continuously. USB reset can interrupt running firmware but cannot power on an ESP whose PMIC has switched off its supply.
+
+The startup sequence now mirrors the vendor white clear, two-second delay, and image presentation. Each SPI data byte has its own chip-select pulse, as in DEV_Config.cpp / EPD_1in69e.cpp. A conservative 1 us clock half-period avoids relying on Arduino GPIO overhead.

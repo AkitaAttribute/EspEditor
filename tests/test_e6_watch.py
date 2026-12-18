@@ -75,10 +75,17 @@ class E6WatchTests(SimpleTestCase):
         self.assertIn("digit(frame, CLOCK_X+192, CLOCK_Y+12", source)
 
     @patch("backend.native.build", return_value=(Path("dummy.elf"), "compiled"))
-    def test_dropdown_watch_enables_hold(self, build):
+    def test_dropdown_watch_disables_hold(self, build):
         response = self.client.post("/api/native/operation/", json.dumps({
             "action": "build", "example": "e6-watch",
             "board": "waveshare-epaper-169-e6",
         }), content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertTrue(build.call_args.kwargs["e6_hold"])
+        self.assertFalse(build.call_args.kwargs.get("e6_hold", False))
+
+    def test_vendor_startup_clear_and_spi_framing(self):
+        source = (ROOT / "examples" / "e6_watch.rs").read_text()
+        self.assertIn("epd.clear_white()", source)
+        self.assertIn("self.write_byte(0x11)", source)
+        self.assertIn("self.select(chip);\n                self.write_byte(value);\n                self.deselect();", source)
+        self.assertIn("self.delay.delay_micros(1)", source)

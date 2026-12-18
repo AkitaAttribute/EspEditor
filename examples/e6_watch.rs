@@ -119,7 +119,9 @@ impl E6 {
     fn write_byte(&mut self, byte: u8) {
         for bit in (0..8).rev() {
             self.io.set_level(if byte & (1 << bit) != 0 { Level::High } else { Level::Low });
+            self.delay.delay_micros(1);
             self.clk.set_high();
+            self.delay.delay_micros(1);
             self.clk.set_low();
         }
     }
@@ -137,9 +139,11 @@ impl E6 {
     }
     fn data(&mut self, chips: u8, bytes: &[u8]) {
         self.dc.set_high();
-        self.select(chips);
-        for &byte in bytes { self.write_byte(byte) }
-        self.deselect();
+        for &byte in bytes {
+            self.select(chips);
+            self.write_byte(byte);
+            self.deselect();
+        }
     }
     fn read_byte(&mut self, chips: u8) -> u8 {
         self.io.set_output_enable(false);
@@ -201,6 +205,7 @@ impl E6 {
         for item in &mut otp { *item = self.read_byte(1); }
         self.cmd(3, 0xf5, &[0]);
         self.ms.set_high(); self.do_reset(); self.ms.set_low();
+        self.wait_ready()?;
 
         self.cmd(3, 0x66, &[0x49, 0x55, 0x13, 0x5d, 0x05, 0x10]);
         self.cmd(3, 0x13, &[0, 0]);
@@ -223,7 +228,6 @@ impl E6 {
         self.cmd(chip, 0x10, &[]);
         self.delay.delay_millis(10);
         self.dc.set_high();
-        self.select(chip);
         for j in 0..H {
             for i in 0..W/4 {
                 let index = j * (W / 2) + 2*i;
@@ -231,15 +235,33 @@ impl E6 {
                 let b = changed_byte(frame[index+1], prev.map(|p| p[index+1]));
                 let value = if chip == 1 { (a << 4) | (b & 0x0f) }
                             else { (a & 0xf0) | (b >> 4) };
+                self.select(chip);
                 self.write_byte(value);
+                self.deselect();
             }
         }
-        self.deselect();
+    }
+    fn clear_white(&mut self) -> Result<(), &'static str> {
+        for chip in [1, 2] {
+            self.cmd(chip, 0x00, if chip == 1 { &[0x13, 0xe9] } else { &[0x17, 0xe9] });
+            self.cmd(chip, 0x10, &[]);
+            self.delay.delay_millis(10);
+            self.dc.set_high();
+            for _ in 0..FRAME_BYTES/2 {
+                self.select(chip);
+                self.write_byte(0x11);
+                self.deselect();
+            }
+        }
+        self.refresh()
     }
     fn present(&mut self, frame: &[u8; FRAME_BYTES], prev: Option<&[u8; FRAME_BYTES]>)
         -> Result<(), &'static str> {
         self.write_plane(1, frame, prev);
         self.write_plane(2, frame, prev);
+        self.refresh()
+    }
+    fn refresh(&mut self) -> Result<(), &'static str> {
         self.cmd(3, 0x04, &[]); self.wait_ready()?;
         self.delay.delay_millis(10);
         self.cmd(3, 0x12, &[0]); self.delay.delay_millis(10); self.wait_ready()?;
@@ -318,6 +340,11 @@ fn main() -> ! {
         loop { epd.delay.delay_millis(1000); }
     }
 
+    if let Err(err) = epd.clear_white() {
+        println!("E6 initial clear failed: {}", err);
+        loop { epd.delay.delay_millis(1000); }
+    }
+    epd.delay.delay_millis(2000);
     let mut t = rtc_read(&mut i2c).unwrap_or(Time { h: 12, m: 0 });
     if rtc_read(&mut i2c).is_none() {
         println!("RTC unset. Starting at 12:00; KEY adds minutes, BOOT adds hours.");
@@ -366,7 +393,12 @@ fn main() -> ! {
             println!("Watch {:02}:{:02}, E6 present", t.h, t.m);
             match epd.present(frame, old) {
                 Ok(()) => last_displayed = Some(t),
-                Err(err) => { println!("E6 present failed: {}", err); last_displayed = None; },
+                Err(err) => {
+                    println!("E6 present failed: {}", err);
+                    last_displayed = None;
+                    epd.delay.delay_millis(1000);
+                    let _ = epd.initialize(&mut i2c);
+                },
             }
         }
         epd.delay.delay_millis(250);
