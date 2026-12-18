@@ -1,0 +1,95 @@
+# Waveshare 1.69-inch E6 digital watch (Rust)
+
+**Target:** ESP32-S3-ePaper-1.69-ER2-EN (no battery), 400 × 400 Spectra 6,
+dual-controller EPD, ESP32-S3R8, AXP2101 and PCF85063 RTC.
+
+## Load, build and flash
+
+1. Open **Advanced tools → Source code editor** in ESPeditor.
+2. Click **Load E6 watch**. This loads `examples/e6_watch.rs` in Advanced
+   Rust mode, selects the 1.69-inch E6 hardware profile and leaves
+   **Experimental E6 HOLD** **off**.
+3. Connect the 1.69-inch E6, click Detect ESP, then Remember board if needed.
+4. Build and flash. The existing Native builder copies
+   `native_project/assets/waveshare_e6_scene.bin` into its Cargo build
+   directory automatically.
+
+The display should show the original Waveshare 400 × 400 six-color image,
+with a contrasting digital HH:MM panel near the bottom. The E6 needs
+approximately 17 seconds for a normal full refresh.
+
+## Background image provenance
+
+`native_project/assets/waveshare_e6_scene.bin` is the byte-for-byte
+conversion of Waveshare's 80,000-byte `Image6color` array from:
+
+https://github.com/waveshareteam/ESP32-S3-ePaper-1.69-ER2/blob/main/examples/arduino/examples/04_ePaper_Test/ImageData.cpp
+
+This preserves the 4-bit six-color palette {0,1,2,3,5,6}, two pixels per
+byte, at 400 × 400 pixels. It is not decoded to RGB and re-quantized.
+Waveshare's original license headers and attribution remain in upstream source.
+Only the clock cutout is repainted; background pixels elsewhere are untouched
+in the firmware's **host framebuffer**.
+
+## Setting the time and power
+
+The PCF85063 RTC is read over I2C (GPIO18 SDA, GPIO17 SCL).
+If its oscillator-stop flag is set, the watch initializes it at 12:00.
+While the watch is running:
+
+- **KEY** (GPIO1): advance time by one minute per press.
+- **BOOT** (GPIO0): advance by one hour per press.
+
+The RTC is not synchronized with Internet time; set the time with buttons
+before relying on it. A **no-battery** board loses its backed-up RTC clock if
+its power source is removed. Keep USB power connected for a continuously
+running clock; on a fresh power-up, set it again if the clock was lost.
+PWR is managed by the AXP2101 and is not used for time editing.
+
+The application keeps the MCU awake and checks the RTC every 250 ms, but
+redraws only if HH:MM has changed. It does not update every 250 ms.
+
+## Refresh modes
+
+**Stock (default):** uses Waveshare's dual-chip initialization,
+power-on / refresh / power-off sequence and 80 kB native image encoding.
+The software updates only the 272 × 78 clock insert in memory, but
+**the panel receives and refreshes the full frame**. The full refresh is
+not shorter just because most pixels in RAM are unchanged.
+
+**Experimental E6 HOLD (opt-in):** the 7.09-inch dual-chip Spectra 6
+research reports that palette code 7 is a per-pixel HOLD code. This
+feature substitutes HOLD only for *unchanged* pixels in each subsequent
+frame; changed pixels keep their true six-color values. The mode is not
+proven on Waveshare's 1.69-inch E6 and **does not replace its stock
+17-second waveforms with a faster custom LUT**. It may not hold the
+unchanged background correctly. It must be manually enabled in the Native
+editor, and the default stays off.
+
+Published research to adapt and measure before any faster-LUT claim:
+
+- InkBoy: https://github.com/kuslota/InkBoy/blob/main/docs/how-it-works.md
+- S6 waveform/partial research:
+  https://github.com/jonasniesner/epaper-lut-research/blob/main/docs/partial-modes.md
+
+Neither project validates a waveform for Waveshare's 1.69-inch dual-chip E6.
+Optimized custom LUTs and controller-window support require physical tests.
+Do not promise a sub-second or region-only display refresh from this example.
+
+## Firmware restoration
+
+Waveshare's original E6 factory demo remains available from the ESPeditor
+Firmware catalog (choose the E6 board profile). Back up the device flash
+before switching from the factory program if you want to retain its state.
+
+## Standalone CI compilation
+
+```bash
+cp examples/e6_watch.rs native_project/src/main.rs
+cd native_project
+cargo +esp build --release
+# Optional experiment:
+cargo +esp build --release --features e6-experimental-hold
+```
+
+Both modes use the existing EspEditor ESP-HAL 1.3.0 Xtensa toolchain.
