@@ -60,7 +60,7 @@ fn rtc_read(i2c: &mut I2c<'static, esp_hal::Blocking>) -> Option<Time> {
 fn rtc_write(i2c: &mut I2c<'static, esp_hal::Blocking>, t: Time) -> bool {
     // Ensure the oscillator is running in 24-hour mode; reset seconds to zero.
     i2c.write(0x51, &[0x00, 0x00]).is_ok()
-        && i2c.write(0x51, &[0x04, 0, bcd(t.m), bcd(t.h), 1, 0, 1, 0x26]).is_ok()
+        && i2c.write(0x51, &[0x04, 0, bcd(t.m), bcd(t.h)]).is_ok()
 }
 
 fn pmic_reg(i2c: &mut I2c<'static, esp_hal::Blocking>, reg: u8) -> Result<u8, ()> {
