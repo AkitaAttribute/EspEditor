@@ -39,6 +39,10 @@ jobs:
         working-directory: native_project
       - run: cargo +esp build --release --features pet-diagnostics
         working-directory: native_project
+      - run: |
+          cp examples/e6_watch.rs native_project/src/main.rs
+          cargo +esp build --release --manifest-path native_project/Cargo.toml --features e6-experimental-hold
+      - run: cargo +esp build --release --manifest-path native_project/Cargo.toml
   pet-logic:
     runs-on: ubuntu-latest
     steps:
