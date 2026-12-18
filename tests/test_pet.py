@@ -1,8 +1,8 @@
 from copy import deepcopy
 from django.test import SimpleTestCase
-from flow_compiler import compile_flow, CompileError
-from flow_metadata import embed, encode, recover
-from pet_flow import SAMPLE, migrate_flow
+from backend.flow_compiler import compile_flow, CompileError
+from backend.flow_metadata import embed, encode, recover
+from backend.pet_flow import SAMPLE, migrate_flow
 
 class PetTests(SimpleTestCase):
     def test_sample(self):
