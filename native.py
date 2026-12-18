@@ -13,6 +13,7 @@ from django.views.decorators.http import require_GET, require_POST
 from native_compiler import SAMPLE, translate
 import operation_progress as progress
 import msvc_tools
+import device_detection
 
 ROOT = Path(__file__).resolve().parent
 PROJECT = ROOT / ".native" / "project"
@@ -222,6 +223,13 @@ def operation(request):
                 port = device_port(data.get("port"))
                 if data.get("confirm") is not True:
                     raise ValueError("Confirm firmware replacement.")
+            if "board" in data:
+                selected, _ = device_detection.resolve_requested(
+                    data["board"], port=data.get("port") if action == "flash" else None,
+                    verify=(action == "flash"))
+                progress.report("Target hardware: " + device_detection.PROFILES[selected]["name"])
+                if selected == "waveshare-epaper-169-e6":
+                    progress.report("E6 profile uses generic ESP32-S3 Rust for now; no E6 display driver is included.")
             artifact, output = build(rust, diagnostics=diagnostics)
             if action == "flash":
                 progress.report("Opening serial port " + port + ". Keep USB connected.", "Connecting to ESP32")
