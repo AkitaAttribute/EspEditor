@@ -188,7 +188,7 @@ def remember_device(request):
             raise ValueError("Expected a JSON object.")
         port = device_port(data.get("port"))
         profile = data.get("profile")
-        if profile not in device_detection.PROFILES or profile == "esp32s3-generic":
+        if not isinstance(profile, str) or profile not in device_detection.PROFILES or profile == "esp32s3-generic":
             raise ValueError("Choose a specific Waveshare board.")
         found = device_detection.probe(port)
         if not found.get("confirmed") or found["chip"] != "ESP32-S3":
