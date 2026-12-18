@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 from django.test import SimpleTestCase, Client
-import git_update
+from backend import git_update
 
 
 class UpdateTests(SimpleTestCase):
@@ -86,7 +86,7 @@ class UpdateTests(SimpleTestCase):
         self.assertIn("instance", self.client.get("/api/update/info/").json())
         self.assertEqual(Client(enforce_csrf_checks=True).post("/api/update/", {}).status_code, 403)
 
-    @patch("git_update.update_repo", return_value={"changed": False, "output": "up to date"})
+    @patch("backend.git_update.update_repo", return_value={"changed": False, "output": "up to date"})
     def test_endpoint(self, updater):
         response = self.client.post("/api/update/", {"backup": False}, content_type="application/json")
         self.assertEqual(response.status_code, 200)
@@ -95,7 +95,7 @@ class UpdateTests(SimpleTestCase):
 
 
     def test_zip_adoption(self):
-        from git_tools import adopt_zip, ensure_git
+        from backend.git_tools import adopt_zip, ensure_git
         import zipfile
         with tempfile.TemporaryDirectory() as directory:
             origin, _ = self.make_repos(Path(directory))
@@ -116,9 +116,9 @@ class UpdateTests(SimpleTestCase):
             with zipfile.ZipFile(result["backup"]) as archive:
                 self.assertEqual(archive.read("app.txt"), b"old local file")
 
-    @patch("git_tools.shutil.which", return_value=None)
+    @patch("backend.git_tools.shutil.which", return_value=None)
     def test_portable_git_discovery(self, which):
-        from git_tools import find_git
+        from backend.git_tools import find_git
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             exe = root / ".update" / "git" / "cmd" / "git.exe"

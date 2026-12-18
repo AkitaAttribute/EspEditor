@@ -1,6 +1,6 @@
 from unittest.mock import patch
 from django.test import SimpleTestCase, Client
-import rust_setup
+from backend import rust_setup
 
 
 class SetupTests(SimpleTestCase):
@@ -17,11 +17,11 @@ class SetupTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("state", response.json())
 
-    @patch("rust_setup.os.name", "posix")
+    @patch("backend.rust_setup.os.name", "posix")
     def test_unsupported_platform(self):
         self.assertEqual(self.client.post("/api/native/setup/", {}).status_code, 400)
 
-    @patch("rust_setup.os.name", "nt")
+    @patch("backend.rust_setup.os.name", "nt")
     @patch("espeditor.LOCK")
     def test_busy(self, lock):
         lock.acquire.return_value = False
