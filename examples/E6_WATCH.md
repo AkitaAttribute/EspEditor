@@ -57,13 +57,13 @@ The software updates only the 272 × 78 clock insert in memory, but
 **the panel receives and refreshes the full frame**. The full refresh is
 not shorter just because most pixels in RAM are unchanged.
 
-**Experimental E6 HOLD (explicit opt-in only):** the 7.09-inch dual-chip Spectra 6
-research reports that palette code 7 is a per-pixel HOLD code. This
+**Experimental E6 HOLD (firmware dropdown experiment):** the 7.09-inch dual-chip Spectra 6
+research reports that palette codes 4 and 7 are per-pixel HOLD codes. This
 feature substitutes HOLD only for *unchanged* pixels in each subsequent
 frame; changed pixels keep their true six-color values. The mode is not
 proven on Waveshare's 1.69-inch E6 and **does not replace its stock
 17-second waveforms with a faster custom LUT**. It may not hold the
-unchanged background correctly. The firmware dropdown disables it; the Advanced editor retains its explicit toggle. The first frame always uses real palette values.
+unchanged background correctly. The firmware dropdown explicitly enables the code-4 experiment; the Advanced editor retains its explicit toggle. The first frame always uses real palette values.
 
 Published research to adapt and measure before any faster-LUT claim:
 
@@ -100,4 +100,7 @@ The factory green LED blinks during display refresh, not ROM download. The facto
 The startup sequence now mirrors the vendor white clear, two-second delay, and image presentation. Each SPI data byte has its own chip-select pulse, as in DEV_Config.cpp / EPD_1in69e.cpp. A conservative 1 us clock half-period avoids relying on Arduino GPIO overhead.
 
 ### Isolated update experiment
-Enable Experimental E6 HOLD in the Advanced editor to test the stock waveform with unchanged pixels encoded as 7, now using the corrected per-byte SPI framing. A full refresh is forced after ten experimental updates or a failed refresh. Serial output separates framebuffer transfer duration from DRF BUSY duration. Do not interrupt DRF when the digits first appear: that is not a documented completion signal. The default remains stock until the hold code is verified on this panel.
+Enable Experimental E6 HOLD in the Advanced editor to test the stock waveform with unchanged pixels encoded as 4, now using the corrected per-byte SPI framing. A full refresh is forced after ten experimental updates or a failed refresh. Serial output separates framebuffer transfer duration from DRF BUSY duration. Do not interrupt DRF when the digits first appear: that is not a documented completion signal. The Advanced editor defaults to stock; the firmware dropdown explicitly enables the code-4 experiment.
+
+### Research basis
+Waveshare's Arduino EPD_1in69e.cpp uses DRF 12 00 for every image and documents no partial waveform. InkBoy docs/how-it-works.md uses an explicit no-drive state and a one-frame volatile LUT on SSD1681, not this controller. Spectra 6 research docs/format-s6.md section 7 identifies both 4 and 7 as hardwired holds on its 7.09-inch dual-chip sample, but not on all S6 controllers. This experiment tests code 4 with the known-good SPI framing; it does not shorten the stock LUT. If the background still flashes, obtain the exact controller register specification and read its active stock LUT before attempting a panel-specific volatile waveform. Do not copy SSD1681 commands or another panel's voltage settings.

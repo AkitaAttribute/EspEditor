@@ -30,10 +30,11 @@ const CLOCK_W: usize = 272;
 const CLOCK_H: usize = 78;
 
 // The 7.09-inch dual-chip S6 has documented per-pixel HOLD code 7.
-// Its compatibility with this 1.69-inch panel is UNVERIFIED. Do not enable
-// until the original image and stock refresh have been tested on hardware.
+// Codes 4 and 7 are candidates; compatibility with this 1.69-inch panel
+// remains unverified. The corrected stock driver has been tested on hardware.
 const EXPERIMENTAL_HOLD: bool = cfg!(feature = "e6-experimental-hold");
-const HOLD_NIBBLE: u8 = 7;
+// Alternate hardwired HOLD candidate reported on dual-chip S6 (7.09in).
+const HOLD_NIBBLE: u8 = 4;
 const PARTIAL_BUDGET: u8 = 10;
 
 static FRAME: ConstStaticCell<[u8; FRAME_BYTES]> = ConstStaticCell::new([0; FRAME_BYTES]);
@@ -261,7 +262,7 @@ impl E6 {
         let started = ms();
         self.write_plane(1, frame, prev);
         self.write_plane(2, frame, prev);
-        println!("E6 transfer {} ms; HOLD={}", ms()-started, EXPERIMENTAL_HOLD && prev.is_some());
+        println!("E6 transfer {} ms; HOLD={} code={}", ms()-started, EXPERIMENTAL_HOLD && prev.is_some(), HOLD_NIBBLE);
         self.refresh()
     }
     fn refresh(&mut self) -> Result<(), &'static str> {
